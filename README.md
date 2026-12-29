@@ -47,7 +47,7 @@ There is code for gamepads and touch screens too, but neither has been tested ye
 | Natural land colour | Natural Earth, from OpenFreeMap |
 | Place search | Photon by Komoot |
 | Autodrive routes, nearest road | OSRM's public server, with FOSSGIS as backup. They receive the start and end points |
-| Satellite ground (optional) | Esri World Imagery. Check Esri's terms before putting this on a public site |
+| Satellite ground (optional) | Esri World Imagery. |
 
 These are free shared services. If the game gets real traffic, host your own copies or use a paid provider.
 
