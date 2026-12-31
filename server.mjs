@@ -30,7 +30,7 @@ async function reportVisitor(request, response) {
 
   let webhook;
   try {
-    webhook = new URL(process.env.TARGET_URL);
+    webhook = new URL(process.env.TARGET_URL); //delete this script too btw
   } catch {
     response.writeHead(500, { 'content-type': 'text/plain' });
     response.end('Visitor reporting is misconfigured');
