@@ -42,8 +42,8 @@ export class Lanes {
   nameOf(c) { const m = c.t.pathNm; if (!m) return null; const k = m[c.p.o + (c.dir > 0 ? c.i : c.p.n - 2 - c.i)]; return k >= 0 ? c.t.names[k] : null; }
   about(c) { c.dir *= -1; c.i = c.p.n - 2 - c.i; const u = c.len - c.u; this.seg(c); c.u = clamp(u, 0, c.len); return c; } // the same spot, facing the other way
   // Move a cursor on to the next road. pick = 'random' for traffic, 'main' to stay on the road most drivers would call this one.
-  // On rails, c.want (-1 left, 1 right) sets the points; wheels cannot turn sharply, so neither can the choice.
-  turn(c, pick = 'random', minRank = 3) { if (pick === 'main') c.road = this.nameOf(c) || c.road; const opt = this.options(c, pick, minRank); if (!opt.length) return false; const q = opt[0][0]; if (this.rails && c.want && opt.length > 1) c.want = 0; Object.assign(c, { t: q.t, p: q.p, dir: q.dir, i: q.i, u: 0, a: q.a, b: q.b, len: q.len }); if (c.anti && q.p.ow !== -q.dir) c.anti = false; return true; }
+  // On rails, c.want (-1 left, 1 right) sets the points: see fork.
+  turn(c, pick = 'random', minRank = 3) { if (pick === 'main') c.road = this.nameOf(c) || c.road; const opt = this.options(c, pick, minRank); if (!opt.length) return false; const q = opt[0][0]; Object.assign(c, { t: q.t, p: q.p, dir: q.dir, i: q.i, u: 0, a: q.a, b: q.b, len: q.len }); if (c.anti && q.p.ow !== -q.dir) c.anti = false; return true; }
   // How much the way on along q looks like staying on the same road. Its name or number says most, then how straight on it
   // is and whether it is as big a road; a slip road is a way off, and a real turn is only for where the road ends.
   judge(c, q, cs) {
@@ -52,7 +52,7 @@ export class Lanes {
   }
   options(c, pick = 'random', minRank = 3) {
     const [x, z] = c.b, dx = c.b[0] - c.a[0], dz = c.b[1] - c.a[1], opt = [], kx = Math.round(x / 3), kz = Math.round(z / 3), low = Math.min(minRank, c.p.rank);
-    const add = (t, p, dir, i, h) => { if (p.rank < low) return; const q = this.seg({ t, p, dir, i, u: 0 }), cs = ((q.b[0] - q.a[0]) * dx + (q.b[1] - q.a[1]) * dz) / (q.len * c.len); if (cs < (this.rails ? p.sub === 1 ? .3 : .8 : -.6) || Math.abs(q.a[2] - c.b[2]) > 2) return; const side = (dx * (q.b[1] - q.a[1]) - dz * (q.b[0] - q.a[0])) / (q.len * c.len); q.side = side; opt.push([q, this.rails && c.want ? c.want * side * 20 + cs : pick === 'main' ? this.judge(c, q, cs) : (cs + 1.2) * p.rank * Math.random()]); };
+    const add = (t, p, dir, i, h) => { if (p.rank < low) return; const q = this.seg({ t, p, dir, i, u: 0 }), cs = ((q.b[0] - q.a[0]) * dx + (q.b[1] - q.a[1]) * dz) / (q.len * c.len); if (cs < (this.rails ? p.sub === 1 ? .3 : .8 : -.6) || Math.abs(q.a[2] - c.b[2]) > 2) return; const side = (dx * (q.b[1] - q.a[1]) - dz * (q.b[0] - q.a[0])) / (q.len * c.len); q.side = side; opt.push([q, pick === 'main' ? this.judge(c, q, cs) : (cs + 1.2) * p.rank * Math.random()]); };
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const r of this.ends.get((kx + i) + ',' + (kz + j)) || []) { if (Math.hypot(r.x - x, r.z - z) > 2.2) continue; const p = r.t.paths[r.i], dir = r.e ? -1 : 1; if ((r.t === c.t && p === c.p) || (p.ow === -dir && !this.rails && !c.anti)) continue; add(r.t, p, dir, 0); }
     const t = this.w.tileAt(x, z); // roads we meet partway along
     if (t?.segGrid && t.state === 3) { const lx = x - t.X, lz = z - t.Zz, [a, b] = this.w.nearCells(t, t.segGrid, lx, lz), G = t.segs; for (let k = a; k < b; k++) {
@@ -63,8 +63,15 @@ export class Lanes {
     if (this.rails && c.p.sub === 1 && t?.state === 3) { const lx = x - t.X, lz = z - t.Zz, a = t.pathPts; for (const p of t.paths) if (p.kind === 4 && p.sub === 1 && p !== c.p) for (let i = 1; i < p.n - 1; i++) { const k = (p.o + i) * 3; if (Math.abs(a[k] - lx) < 1.2 && Math.abs(a[k + 1] - lz) < 1.2) { add(t, p, 1, i); add(t, p, -1, p.n - 1 - i); break; } } } // tram tracks are not in the road index
     return opt.sort((a, b) => b[1] - a[1]);
   }
+  // Rails: all the ways on from the end of the segment a cursor is on, the usual one first. A switch may lie anywhere along a
+  // stretch of track, not only at its end.
+  ways(c) {
+    const o = this.options(c, 'main', 0).map(e => e[0]); if (c.i < c.p.n - 2) { const q = this.seg({ t: c.t, p: c.p, dir: c.dir, i: c.i + 1, u: 0 }), dx = c.b[0] - c.a[0], dz = c.b[1] - c.a[1]; q.side = (dx * (q.b[1] - q.a[1]) - dz * (q.b[0] - q.a[0])) / (q.len * c.len); o.unshift(q); } return o;
+  }
+  // The track that leaves the usual one towards the wanted side right here, or null
+  fork(c, want) { const o = this.ways(c); if (o.length < 2) return null; const m = o[0]; let b = null; for (const q of o) if ((q.side - m.side) * want > .012 && (!b || (q.side - b.side) * want > 0)) b = q; return b; }
   advance(c, d, pick = 'main', minRank = 3) { // run a cursor d metres on; false where the road ends
-    c.u += d; for (let g = 0; c.u > c.len && g < 400; g++) { c.u -= c.len; if (++c.i >= c.p.n - 1) { c.i = c.p.n - 2; this.seg(c); const u = c.u; if (!this.turn(c, pick, minRank)) { c.u = c.len; return false; } c.u = u; } else { const a = c.a, b = c.b, l = c.len; this.seg(c); if (pick === 'main' && !this.rails && ((b[0] - a[0]) * (c.b[0] - c.a[0]) + (b[1] - a[1]) * (c.b[1] - c.a[1])) / l / c.len < .8) this.corner(c, minRank); } } return true;
+    c.u += d; for (let g = 0; c.u > c.len && g < 400; g++) { c.u -= c.len; if (this.rails && c.guide && !c.want) { const q = c.guide.next(this, c); if (q) { Object.assign(c, q); continue; } } if (this.rails && c.want) { const q = this.fork(c, c.want); if (q) { Object.assign(c, { t: q.t, p: q.p, dir: q.dir, i: q.i, a: q.a, b: q.b, len: q.len, want: 0 }); continue; } } if (++c.i >= c.p.n - 1) { c.i = c.p.n - 2; this.seg(c); const u = c.u; if (!this.turn(c, pick, minRank)) { c.u = c.len; return false; } c.u = u; } else { const a = c.a, b = c.b, l = c.len; this.seg(c); if (pick === 'main' && !this.rails && ((b[0] - a[0]) * (c.b[0] - c.a[0]) + (b[1] - a[1]) * (c.b[1] - c.a[1])) / l / c.len < .8) this.corner(c, minRank); } } return true;
   }
   // The map strings streets of one class together, round corners too. Where the line we follow bends sharply, see whether the road itself goes straight on
   corner(c, minRank) {

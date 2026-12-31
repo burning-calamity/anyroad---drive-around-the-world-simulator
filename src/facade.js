@@ -3,6 +3,9 @@
 import * as THREE from 'three';
 import { env } from './sky.js';
 import { SKIN } from './skin.js';
+import { WET } from './wet.js';
+import { photo, CELLS } from './photo.js';
+import { TONE } from './rock.js';
 const FN = SKIN.replace(/varying[^;]*;/g, '');
 // kinds: 0 plain, 1 masonry block, 2 glass tower, 3 ribbon-window office, 4 balcony flats, 5 metal shed, 6 retail box, 7 European classic,
 // 8 house, 9 slate mansard, 10 open car park, 11 roof tiles, 12 stone church, 13 brick loft, 14 beacon light, 15 metal roof or cladding, 16 lit sign,
@@ -12,11 +15,11 @@ const FN = SKIN.replace(/varying[^;]*;/g, '');
 export function buildingMaterial(uNoise) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
   m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, env, { uNoise });
+    Object.assign(sh.uniforms, env, photo, { uNoise });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aB; varying vec4 vB; varying vec3 vW, vNw;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = (modelMatrix * vec4(position,1.)).xyz; vB = aB; vNw = normal;');
     const f = (a, b) => { sh.fragmentShader = sh.fragmentShader.replace(a, b); };
     f('#include <common>', `#include <common>
-      varying vec4 vB; varying vec3 vW, vNw; uniform sampler2D uNoise; uniform float uNight, uTime, uShade, uWet; uniform vec3 uHorizon, uZenith, uSun, uSunCol; vec3 gEm, gF0; ${FN}
+      varying vec4 vB; varying vec3 vW, vNw; uniform sampler2D uNoise; uniform float uNight, uTime, uShade, uWet; uniform vec3 uHorizon, uZenith, uSun, uSunCol; uniform sampler2D uPh, uPv; uniform vec4 uPg; uniform vec3 uPc; vec3 gEm, gF0; ${FN} ${WET} ${TONE}
       float hs(vec3 p) { return fract(sin(dot(p, vec3(12.99, 78.23, 37.72))) * 43758.5453); }
       float box(vec2 f, vec2 a, vec2 b, vec2 w) { vec2 e = smoothstep(a - w * .5, a + w * .5, f) * smoothstep(b + w * .5, b - w * .5, f); return e.x * e.y; }
       vec3 plain(vec3 c, float r, float g) { gRg = r; gMt = 0.; gHt += g; return c; }
@@ -24,11 +27,14 @@ export function buildingMaterial(uNoise) {
       // blocks of stone, w wide and h high
       vec3 ashlar(vec3 c, float w, float h, float amt) { vec2 b = vec2((vW.x + vW.z) / w, vW.y / h); b.x += .5 * mod(floor(b.y), 2.); vec2 q = fract(b), e = fwidth(b); float k = amt * (1. - smoothstep(.25, .8, max(e.x, e.y))), jo = smoothstep(0., .022 / w * 1.5, min(q.x, 1. - q.x)) * smoothstep(0., .022 / h * 1.5, min(q.y, 1. - q.y)); gHt += .007 * jo * k; return c * mix(1., (.90 + .2 * hs(vec3(floor(b), 5.))) * mix(.66, 1., jo), k); }`);
     f('#include <color_fragment>', `#include <color_fragment>
-      gEm = vec3(0.); gRg = .88; gMt = 0.; gHt = 0.; gF0 = vec3(-1.); float kd = floor(vB.w + .5), sd = vB.z; vec4 nz = texture2D(uNoise, vec2(vW.x + vW.z, vW.y) / 19.); diffuseColor.rgb *= .94 + nz.r * .12;
+      gEm = vec3(0.); gRg = .88; gMt = 0.; gHt = 0.; gF0 = vec3(-1.); float kd = floor(vB.w + .5), sd = floor(vB.z * 4096. + .5) / 4096.; /* rounded: the same number on every pixel of the wall */ vec4 nz = texture2D(uNoise, vec2(vW.x + vW.z, vW.y) / 19.); diffuseColor.rgb *= .94 + nz.r * .12;
+      // roofs wear the aerial photo, laid on from straight above: the sharp one near by, else its average
+      if (sd > 1.5 && kd > 10.5 && vNw.y > .3) { vec3 c = vColor.rgb; if (sd < 3.5 && uPg.w > .5) { vec2 g = uPg.xy + vW.xz * uPg.z, uv = g / ${CELLS}.; float d2 = length(vW.xz - uPc.xy) / uPc.z, w = texture2D(uPv, (floor(mod(g, ${CELLS}.)) + .5) / ${CELLS}.).r * smoothstep(4.4, 3.1, d2); if (w > .004) c = mix(c, photoGrey(textureGrad(uPh, uv, dFdx(g) / ${CELLS}., dFdy(g) / ${CELLS}.).rgb), w * .88); } float lu = dot(c, vec3(.3, .55, .15)); c = mix(c, vec3(lu) * vec3(1.02, 1., .97), .85 * smoothstep(.04, .30, (c.b - c.r) / max(max(c.b, c.g), .01)) * smoothstep(.10, .03, lu)); /* blue shade, but not blue roofs */ diffuseColor.rgb = (c * .86 + .012) * (.96 + nz.r * .08); }
       if (kd == 14.) { gEm = vec3(5., .25, .15) * step(.55, fract(uTime * .55 + sd)) * (.25 + uNight); }
       else if (kd == 11.) { // tiles or shingles: rows across the slope
         vec2 t = vec2(vB.x / .28, vB.y / .34); t.x += .5 * mod(floor(t.y), 2.); vec2 q = fract(t), w = fwidth(t); float a = 1. - smoothstep(.3, .9, max(w.x, w.y)); float r = hs(vec3(floor(t), sd)); diffuseColor.rgb *= mix(1., (.82 + r * .3) * mix(.62, 1.08, smoothstep(0., .22, q.y)) * mix(.86, 1., smoothstep(0., .12, min(q.x, 1. - q.x))), a); float moss = texture2D(uNoise, vW.xz / 9.).g; diffuseColor.rgb *= .86 + moss * .3; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.10, .115, .05), smoothstep(.62, .8, moss) * .35); gRg = .62 + .25 * r; gHt = (q.y * -.014 + .012 * smoothstep(0., .2, min(q.x, 1. - q.x))) * a; }
-      else if (kd == 15.) { float r = abs(fract(vB.x / .45) - .5) * 2., w = fwidth(vB.x / .45); diffuseColor.rgb *= mix(1., mix(.8, 1.12, smoothstep(.75, .95, r)), 1. - smoothstep(.3, 1., w)); float st = texture2D(uNoise, vec2(vB.x / 3., vB.y / 14.)).r, rust = smoothstep(.72, .86, st * .6 + nz.b * .4); diffuseColor.rgb *= .85 + st * .3; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.24, .10, .045), rust * .6); gMt = .55 * (1. - rust); gRg = .42 + .2 * st + rust * .3; gHt = smoothstep(.7, .95, r) * .02 * (1. - smoothstep(.3, 1., w)); }
+      else if (kd == 15.) { float r = abs(fract(vB.x / .45) - .5) * 2., w = fwidth(vB.x / .45); diffuseColor.rgb *= mix(1., mix(.8, 1.12, smoothstep(.75, .95, r)), 1. - smoothstep(.3, 1., w)); float st = texture2D(uNoise, vec2(vB.x / 3., vB.y / 14.)).r, rust = smoothstep(.72, .86, st * .6 + nz.b * .4); diffuseColor.rgb *= .85 + st * .3; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.24, .10, .045), rust * .6); gMt = .55 * (1. - rust); gRg = .42 + .2 * st + rust * .3; gHt = smoothstep(.7, .95, r) * .02 * (1. - smoothstep(.02, .09, w)); }
+      else if (kd == 31.) { float mo = texture2D(uNoise, vW.xz / 7.).g; diffuseColor.rgb *= .9 + .2 * mo; gRg = .92; } // a flat roof as the photo shows it
       else if (kd == 16.) { vec2 q = vec2(vB.x * 2.2, vB.y * 1.05), g = floor(q), u = fract(q); float ink = step(.32, hs(vec3(floor(vec2(vB.x * 9., vB.y * 4.4)), sd))) * step(.14, u.x) * step(u.x, .86) * step(.12, u.y) * step(u.y, .88) * (1. - smoothstep(.2, .7, fwidth(q.x))); if (sd < .02) ink = 0.; vec3 c = diffuseColor.rgb; diffuseColor.rgb = mix(c, vec3(.9), ink * .85); gEm = mix(c * 1.6 + .02, vec3(1.2), ink) * (.06 + uNight * 1.5); gRg = .3; }
       else if (kd == 24.) { vec3 pl = plates(vec2(vB.x * 3., vB.y), 1.5, 3., 1.); float far = 1. - smoothstep(.1, .5, fwidth(vB.y)); diffuseColor.rgb *= .95 + .09 * pl.z; diffuseColor.rgb *= 1. - .5 * pl.x * far; gMt = .35; gRg = .28 + .1 * nz.g; gHt = -pl.x * .006 * far; }
       else if (kd == 29.) { vec2 q = vec2(vB.x - .5, vB.y - .5) * 2.; float r = length(q), a = atan(q.x, q.y), w = fwidth(r), h = mod(uTime / 60., 720.) + sd * 720.; vec3 c = mix(diffuseColor.rgb, vec3(.86, .84, .76), smoothstep(.98 + w, .98 - w, r)); float tick = step(.80, r) * step(r, .93) * smoothstep(.10, .06, abs(fract(a / .5235988 + .5) - .5)); float a1 = h / 720. * 6.2831853, a2 = fract(h / 60.) * 6.2831853; for (int i = 0; i < 2; i++) { vec2 d = i == 0 ? vec2(sin(a1), cos(a1)) : vec2(sin(a2), cos(a2)); float l = dot(q, d); tick = max(tick, step(-.08, l) * step(l, i == 0 ? .5 : .78) * smoothstep(w + .045, .045, abs(q.x * d.y - q.y * d.x))); } diffuseColor.rgb = mix(c, vec3(.02), tick * step(r, .98)); gEm = c * uNight * .8 * step(r, .98) * (1. - tick); gRg = .35; }
@@ -116,7 +122,8 @@ export function buildingMaterial(uNoise) {
         diffuseColor.rgb *= mix(.74, 1., smoothstep(0., 2.4, vB.y));
       }`);
     f('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += gEm;');
-    f('#include <roughnessmap_fragment>', 'float roughnessFactor = gRg;'); f('#include <metalnessmap_fragment>', 'float metalnessFactor = gMt;'); f('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (gHt != 0. && length(vW - cameraPosition) < 260.) normal = bumped(normal, gHt);');
+    f('#include <roughnessmap_fragment>', `{ float up = normalize(vNw).y; if (up > .35 && uWet + uSnowy > .01) { float a1 = texture2D(uNoise, vW.xz / 2.3).r, a2 = texture2D(uNoise, vW.zx / 11.).g; if (up > .97 && uPud > .02) { float q = smoothstep(.69 - .09 * uPud, .71 - .09 * uPud, a2 * .62 + a1 * .38); diffuseColor.rgb *= 1. - .15 * uWet - .4 * q; gRg = mix(mix(gRg, gRg * .5, uWet), .03, q); gMt *= 1. - q; gHt *= 1. - q; }
+      if (uSnowy > .01) { float s = smoothstep(.32, .62, uSnowy * (.25 + 1.0 * up) + (a1 - .5) * .35 + (a2 - .5) * .4); diffuseColor.rgb = mix(diffuseColor.rgb, snowCol(a1), s); gRg = mix(gRg, .75, s); gMt *= 1. - s; gHt = mix(gHt, a1 * .05, s); } } } float roughnessFactor = gRg;`); f('#include <metalnessmap_fragment>', 'float metalnessFactor = gMt;'); f('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (gHt != 0. && length(vW - cameraPosition) < 260.) normal = bumped(normal, gHt);');
     f('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nif (gF0.r > 0.) material.specularColor = max(material.specularColor, gF0);');
   };
   return m;

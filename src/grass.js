@@ -17,7 +17,7 @@ export class Grass {
   }
   clear() { this.at = null; this.m.geometry.instanceCount = 0; }
   update(x, z) {
-    this.m.visible = this.on && !this.w.tun; if (!this.m.visible) return; if (this.eye) this.eye.value.set(x, 0, z); const gx = Math.round(x / STEP / 4) * 4, gz = Math.round(z / STEP / 4) * 4, k = gx + ',' + gz + ',' + this.w.near.size; if (this.at === k) return; this.at = k;
+    this.m.visible = this.on && !this.w.tun && !this.buried; if (!this.m.visible) return; if (this.eye) this.eye.value.set(x, 0, z); const gx = Math.round(x / STEP / 4) * 4, gz = Math.round(z / STEP / 4) * 4, k = gx + ',' + gz + ',' + this.w.near.size; if (this.at === k) return; this.at = k;
     const W = this.w, n = this.N >> 1, A = this.a.array, C = this.c.array; let c = 0, t = null, X0 = 0, Z0 = 0, Y = W.lat0 || 0; const dry = Math.abs(Y) < 34 ? .5 : .2;
     for (let j = -n; j <= n && c < this.max; j++) for (let i = -n; i <= n && c < this.max; i++) {
       if (i * i + j * j > n * n) continue; const ix = gx + i, iz = gz + j, r = h(ix, iz, 1), px = (ix + (h(ix, iz, 2) - .5) * .9) * STEP, pz = (iz + (h(ix, iz, 3) - .5) * .9) * STEP; if (!t || px < X0 || pz < Z0 || px >= X0 + t.S || pz >= Z0 + t.S) { t = W.tileAt(px, pz); if (!t || t.state < 3) { t = null; continue; } X0 = t.X; Z0 = t.Zz; }

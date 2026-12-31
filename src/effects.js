@@ -21,7 +21,7 @@ export class Effects { // dust and tyre smoke, plus skid marks
     car.wheels.forEach((w, i) => {
       const g = w.g, on = w.contact, p = w.pt;
       if (on && g.water && sp > 2) { if (Math.random() < .8) this.puff(p.x, p.y + .1, p.z, (Math.random() - .5) * 4, 2 + Math.random() * 3, (Math.random() - .5) * 4, [.75, .85, .9], .5, .7, .6); }
-      else if (on && (!g.road || g.kind === 3) && sp > 5 && Math.random() < Math.min(.9, sp / 28)) { const c = g.cls === 6 ? [.9, .94, 1] : g.cls === 4 || g.kind === 3 ? [.55, .46, .32] : [.36, .31, .21]; this.puff(p.x, p.y + .15, p.z, car.vel.x * .25 + (Math.random() - .5) * 1.5, .7 + Math.random(), car.vel.z * .25 + (Math.random() - .5) * 1.5, c, .34, 1 + sp * .02, 1.1 + Math.random() * .6); }
+      else if (on && (!g.road || g.kind === 3) && sp > 5 && Math.random() < Math.min(.9, sp / 28)) { if (env.uWet.value > .3 && g.cls !== 6) { if (Math.random() < .35) this.puff(p.x, p.y + .12, p.z, car.vel.x * .3 + (Math.random() - .5) * 1.5, 1.4 + Math.random(), car.vel.z * .3 + (Math.random() - .5) * 1.5, [.17, .145, .11], .3, .22, .45); return; } const c = g.cls === 6 ? [.9, .94, 1] : g.cls === 4 || g.kind === 3 ? [.55, .46, .32] : [.36, .31, .21]; this.puff(p.x, p.y + .15, p.z, car.vel.x * .25 + (Math.random() - .5) * 1.5, .7 + Math.random(), car.vel.z * .25 + (Math.random() - .5) * 1.5, c, .34, 1 + sp * .02, 1.1 + Math.random() * .6); }
       else if (on && w.slip > .3 && Math.random() < (sp > 3 ? .5 : .12)) this.puff(p.x, p.y + .12, p.z, car.vel.x * .15, .5, car.vel.z * .15, [.5, .5, .52], Math.min(.16, w.slip * .1), .55, 1.2);
       const mark = on && w.slip > .12 && g.road && g.kind !== 3, L = this.last[i];
       if (mark) {

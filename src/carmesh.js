@@ -52,7 +52,7 @@ export class CarModel {
     this.paint = new THREE.MeshPhysicalMaterial({ color, metalness: .35, roughness: .38, clearcoat: 1, clearcoatRoughness: .09, envMapIntensity: .9 });
     const glass = new THREE.MeshPhysicalMaterial({ color: 0x07090b, metalness: 0, roughness: .06, envMapIntensity: 1.1, clearcoat: 1 }), dark = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: .72 }), metal = new THREE.MeshStandardMaterial({ color: 0xb9bdc2, metalness: .9, roughness: .3 }), rubber = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: .92 });
     this.head = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2d8, emissiveIntensity: .5, roughness: .2 }); this.tail = new THREE.MeshStandardMaterial({ color: 0x5c0508, emissive: 0xff1410, emissiveIntensity: .4, roughness: .3 });
-    const add = (g, m, p = b) => { const o = new THREE.Mesh(g, m); o.castShadow = true; o.receiveShadow = true; p.add(o); return o; };
+    b.add(this.under = underCar(spec.L, spec.W)); const add = (g, m, p = b) => { const o = new THREE.Mesh(g, m); o.castShadow = true; o.receiveShadow = true; p.add(o); return o; };
     this.lamps = { uHead: { value: .3 }, uStop: { value: .3 }, uLeft: { value: 0 }, uRight: { value: 0 } }; const plain = this.paint, own = !sh.open && !sh.bus && !sh.pop; // cars with the modern skin; the bus, camper and racer keep their simpler shapes
     if (own) {
       const holes = [spec.base, -spec.base].map(z => [z, spec.radius + .03, spec.radius + .065]); this.paint = bodyPaint(color, sh, spec, this.lamps); add(skin(sh.body, bodyRing, { holes, step: .055, sub: 4 }), this.paint); const wells = [], lips = []; for (const q of holes) { const a = arch(sh.body, bodyRing, q, sh.body[3].y0, W0 * (sh.intake ? .27 : .5)); wells.push(a.well); lips.push(a.lip); } add(mergeGeometries(lips), this.paint); add(mergeGeometries(wells), new THREE.MeshStandardMaterial({ color: 0x08090a, roughness: .95, side: THREE.DoubleSide }));
@@ -114,6 +114,7 @@ export class CarModel {
     g.add(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)), new THREE.LineBasicMaterial({ color: 0xe8e8e8 }))); g.children[0].castShadow = true; return g;
   }
   sync(b, dt, night, braking, blink = 0) {
+    this.under.visible = b.wheels?.some(w => w.contact) ?? true;
     this.bt = blink ? ((this.bt || 0) + dt) % .8 : 0; const lit = blink && this.bt < .42; if (this.amber) this.amber[1].emissiveIntensity = lit && blink < 0 ? 7 : 0; if (this.amber) this.amber[0].emissiveIntensity = lit && blink > 0 ? 7 : 0; // local +x is the car's left
     this.group.position.copy(b.pos); this.group.quaternion.copy(b.quat); const s = this.spec;
     b.wheels.forEach((w, i) => { const h = this.wheels[i], c = Math.max(0, Math.min(w.comp, s.travel + .04)); h.y = h.y === undefined ? c : h.y + (c - h.y) * Math.min(1, dt * 30); h.position.set(w.x * (s.track + .06), .04 - s.rest + h.y, w.z * s.base); h.rotation.y = i < 2 ? b.steer : 0; h.w.rotation.x += (i & 1 ? -1 : 1) * w.spin * dt; });
@@ -175,9 +176,18 @@ export function vehicleMaterial() {
       else if (vT < -2.5) totalEmissiveRadiance += vec3(1.6, .03, .02) * (.1 + uNight * .7 + vS.z * 2.); else if (vT < -1.5) totalEmissiveRadiance += vec3(1., .93, .78) * (.25 + uNight * 5.);`);
   }; return m;
 }
+// The dark patch under a car. Under a grey sky there is no shadow from the sun, and without this a car seems to hang above the road
+const patch = () => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6, vertexShader: `varying vec2 vP; void main() { vP = position.xz * 2.; vec4 p = vec4(position, 1.);
+#ifdef USE_INSTANCING
+p = instanceMatrix * p;
+#endif
+gl_Position = projectionMatrix * modelViewMatrix * p; }`, fragmentShader: 'varying vec2 vP; void main() { vec2 q = abs(vP); float a = smoothstep(1., .70, q.x) * smoothstep(1., .86, q.y); if (a < .01) discard; gl_FragColor = vec4(vec3(.004), a * .84); }' });
+const flatGeo = () => new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+export const underCar = (L, W) => { const m = new THREE.Mesh(flatGeo(), patch()); m.scale.set(W * 2.4, 1, L * 2.12); m.renderOrder = 2; m.position.y = .03; return m; };
 export class Fleet { // instanced meshes for a set of traffic kinds; put() one at a time between begin() and end()
-  constructor(scene, kinds, max, mat = vehicleMaterial()) { this.k = {}; for (const id of kinds) { const { g, L, W, base } = TRAFFIC[id](), m = new THREE.InstancedMesh(g, mat, max[id] || max.all), s = new THREE.InstancedBufferAttribute(new Float32Array((max[id] || max.all) * 4), 4).setUsage(THREE.DynamicDrawUsage); g.setAttribute('iS', s); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; m.setColorAt(0, new THREE.Color(1, 1, 1)); scene.add(m); this.k[id] = { m, s, L, W, base, n: 0, max: max[id] || max.all }; } }
-  begin() { for (const id in this.k) this.k[id].n = 0; }
-  put(id, mat, col, spin = 0, steer = 0, brake = 0, blink = 0) { const K = this.k[id]; if (K.n >= K.max) return; const i = K.n++; K.m.setMatrixAt(i, mat); K.m.setColorAt(i, col); K.s.setXYZW(i, spin, steer, brake, blink); }
-  end() { for (const id in this.k) { const { m, s, n } = this.k[id]; m.count = n; m.visible = n > 0; if (n) m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = s.needsUpdate = true; } }
+  constructor(scene, kinds, max, mat = vehicleMaterial()) { this.k = {}; for (const id of kinds) { const { g, L, W, base } = TRAFFIC[id](), m = new THREE.InstancedMesh(g, mat, max[id] || max.all), s = new THREE.InstancedBufferAttribute(new Float32Array((max[id] || max.all) * 4), 4).setUsage(THREE.DynamicDrawUsage); g.setAttribute('iS', s); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; m.setColorAt(0, new THREE.Color(1, 1, 1)); scene.add(m); this.k[id] = { m, s, L, W, base, n: 0, max: max[id] || max.all }; g.computeBoundingBox(); const b = g.boundingBox; this.k[id].lay = new THREE.Matrix4().makeTranslation((b.min.x + b.max.x) / 2, .03, (b.min.z + b.max.z) / 2).multiply(new THREE.Matrix4().makeScale((b.max.x - b.min.x) * 1.12, 1, (b.max.z - b.min.z) * 1.07)); } const all = kinds.reduce((a, id) => a + this.k[id].max, 0), d = this.dark = new THREE.InstancedMesh(flatGeo(), patch(), all); d.frustumCulled = false; d.count = 0; d.renderOrder = 2; scene.add(d); }
+  begin() { for (const id in this.k) this.k[id].n = 0; this.nd = 0; }
+  put(id, mat, col, spin = 0, steer = 0, brake = 0, blink = 0) { const K = this.k[id]; if (K.n >= K.max) return; const i = K.n++; K.m.setMatrixAt(i, mat); this.dark.setMatrixAt(this.nd++, LAY.multiplyMatrices(mat, K.lay)); K.m.setColorAt(i, col); K.s.setXYZW(i, spin, steer, brake, blink); }
+  end() { for (const id in this.k) { const { m, s, n } = this.k[id]; m.count = n; m.visible = n > 0; if (n) m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = s.needsUpdate = true; } this.dark.count = this.nd; this.dark.visible = this.nd > 0; if (this.nd) this.dark.instanceMatrix.needsUpdate = true; }
 }
+const LAY = new THREE.Matrix4();

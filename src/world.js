@@ -27,13 +27,15 @@ const SPENT = new Float32Array(0), spend = function () { this.array = SPENT; }; 
 const seen = function () { this.frustumCulled = true; this.onAfterRender = still; }, still = () => {}; // draw each piece once wherever the camera points, so it uploads on arrival and not on the first glance
 const geom = (o, extra = {}) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(o.position, 3)); g.setAttribute('normal', new THREE.BufferAttribute(o.normal, 3)); if (o.index) g.setIndex(new THREE.BufferAttribute(o.index, 1)); for (const k in o.extra || {}) g.setAttribute(k, new THREE.BufferAttribute(o.extra[k].a, o.extra[k].n)); for (const k in extra) g.setAttribute(k, extra[k]); if (o.sphere) g.boundingSphere = o.sphere; else g.computeBoundingSphere(); for (const k in g.attributes) g.attributes[k].onUpload(spend); g.index?.onUpload(spend); return g; };
 
+// overhead wires are lines, thinning out with distance instead of turning into a black web
+const WIRE = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, vertexShader: 'varying float vD; void main(){ vec4 p = modelViewMatrix * vec4(position, 1.); vD = -p.z; gl_Position = projectionMatrix * p; }', fragmentShader: 'varying float vD; void main(){ float a = .9 * exp(-max(vD - 14., 0.) / 75.); if (a < .03) discard; gl_FragColor = vec4(vec3(.018), a); }' });
 export class World {
   constructor(renderer, scenes) {
-    this.r = renderer; this.scenes = scenes; this.near = new Map(); this.far = new Map(); this.steps = []; this.sat = false; this.gen = 0; this.tex = 2048; this.radius = 1500; this.farRadius = 19000;
+    this.r = renderer; this.scenes = scenes; this.near = new Map(); this.far = new Map(); this.lite = new Map(); this.liteR = 9000; this.steps = []; this.sat = false; this.gen = 0; this.tex = 2048; this.radius = 1500; this.farRadius = 19000;
     uNoise.value = noiseTexture(); bakeRock(renderer);
     this.maskData = new Uint8Array(MASK * MASK); this.mask = new THREE.DataTexture(this.maskData, MASK, MASK, THREE.RedFormat); this.mask.unpackAlignment = 1; uMask.value = this.mask;
     this.mRoad = roadMaterial(); this.mBuild = buildingMaterial(uNoise); this.mMisc = structureMaterial(); this.mTree = treeMaterial(env); this.mTreeD = treeDepth(this.mTree);
-    this.trees = treeGeometry(); this.onTile = this.onDrop = null;
+    this.trees = treeGeometry(); this.onTile = this.onDrop = null; { const g = new THREE.BufferGeometry(); for (const [k, n] of [['position', 3], ['normal', 3], ['aR', 4], ['aJ', 4], ['color', 4]]) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(3 * n), n)); g.shared = true; for (const m of [this.mRoad, this.mMisc]) { const d = new THREE.Mesh(g, m); d.frustumCulled = false; scenes.far.add(d); } } // two empty triangles, so that these materials are ready for the far country before anybody is under way
     this.workers = Array.from({ length: clamp(((navigator.hardwareConcurrency || 4) - 2) / 2 | 0, 2, 6) }, () => { const w = new Worker(new URL('./tile-worker.js', import.meta.url), { type: 'module' }); w.load = 0; w.onmessage = e => this.receive(w, e.data); w.onerror = e => console.error('tile worker', e.message); return w; });
     this.jobs = new Map(); this.jid = 0; this.errors = 0;
     this.ready = this.findMap().then(url => { for (const w of this.workers) w.postMessage({ init: url }); });
@@ -50,7 +52,7 @@ export class World {
   toLL(x, z) { return { lat: yLat(this.oy + z / this.M), lon: xLon(this.ox + x / this.M) }; }
   toXZ(lat, lon) { let dx = lonX(lon) - this.ox; dx -= Math.round(dx); return { x: dx * this.M, z: (latY(lat) - this.oy) * this.M }; }
   tilePos(z, x, y) { const n = 2 ** z; return [(x / n - this.ox) * this.M, (y / n - this.oy) * this.M]; }
-  clear() { this.gen++; for (const m of [this.near, this.far]) { for (const t of m.values()) this.dispose(t); m.clear(); } this.steps = []; this.maskData.fill(0); this.mask.needsUpdate = true; }
+  clear() { this.gen++; for (const m of [this.near, this.far, this.lite]) { for (const t of m.values()) this.dispose(t); m.clear(); } this.steps = []; this.maskData.fill(0); this.mask.needsUpdate = true; }
   setSat(on) { this.sat = on; uSat.value = on ? 1 : 0; }
   dispose(t) {
     t.dead = true; this.onDrop?.(t); if (!t.group) return;
@@ -76,16 +78,24 @@ export class World {
     const now = performance.now(), wait = [];
     for (const m of [this.near, this.far]) for (const t of m.values()) if (t.state === 0 && now > t.retry) wait.push(t);
     { const lead = Math.min(1400, Math.hypot(this.lx || 0, this.lz || 0)); if (lead > 60) for (const t of wait) { const [X, Z0] = this.tilePos(t.z, t.x, t.y), S = this.M / 2 ** t.z, f = lead / Math.hypot(this.lx, this.lz), qx = px + this.lx * f, qz = pz + this.lz * f; t.due = t.d < 1 ? 0 : t.d * .35 + Math.hypot(Math.max(X - qx, 0, qx - X - S), Math.max(Z0 - qz, 0, qz - Z0 - S)); } else for (const t of wait) t.due = t.d; }
+    if ((this.liteT = (this.liteT || 0) + 1) % 25 === 0) this.spans(px, pz); for (const t of this.lite.values()) if (t.state === 0 && now > t.retry) { t.due = 6000 + t.d; wait.push(t); }
     wait.sort((a, b) => (a.due + (a.far ? 700 : 0)) - (b.due + (b.far ? 700 : 0))); // nearest first, and at speed those ahead before those behind
     for (const t of wait) {
       const w = this.workers.reduce((a, b) => b.load < a.load ? b : a); if (w.load >= 2) break;
       t.state = 1; t.busy = true; w.load++; const id = ++this.jid; this.jobs.set(id, { t, gen: this.gen });
-      const pins = t.far ? null : edgePins(this.near.values(), ...this.tilePos(t.z, t.x, t.y), this.S);
-      this.ready.then(() => w.postMessage({ pins, id, z: t.z, x: t.x, y: t.y, M: this.M, far: t.far, tex: t.far ? this.farTex || 1024 : this.tex, grid: this.grid, sat: this.sat }));
+      const pins = t.far || t.lite ? null : edgePins(this.near.values(), ...this.tilePos(t.z, t.x, t.y), this.S);
+      this.ready.then(() => w.postMessage({ lite: t.lite, pins, id, z: t.z, x: t.x, y: t.y, M: this.M, far: t.far, tex: t.far ? this.farTex || 1024 : this.tex, grid: this.grid, sat: this.sat }));
     }
     // Upload finished work a piece at a time so frames stay smooth
     const t0 = performance.now(); while (this.steps.length && performance.now() - t0 < 5) this.steps.shift()();
     this.treeLOD(px, pz); if ((this.beat = (this.beat || 0) + 1) % 20 === 0) for (const m of [this.near, this.far]) for (const t of m.values()) if (t.ground) this.coarse(t);
+  }
+  // Big bridges beyond the detailed ground: the far map says where they are, and their tiles are built without ground or houses,
+  // so that a long crossing never ends in mid-air
+  spans(px, pz) {
+    const S = this.S, R = this.liteR, list = []; if (R) for (const f of this.far.values()) if (f.big?.length && f.state >= 2) for (let i = 0; i < f.big.length; i += 2) { const x = f.x * 8 + f.big[i], y = f.y * 8 + f.big[i + 1], [X, Z0] = this.tilePos(Z, x, y), d = Math.hypot(Math.max(X - px, 0, px - X - S), Math.max(Z0 - pz, 0, pz - Z0 - S)); if (d < R) list.push([d, x, y]); }
+    list.sort((a, b) => a[0] - b[0]); const want = new Set(); for (const [d, x, y] of list.slice(0, 22)) { const k = x + '/' + y, n = this.near.get(k); if (n?.state === 3) continue; want.add(k); const t = this.lite.get(k); if (t) t.d = d; else this.lite.set(k, { z: Z, x, y, lite: true, d, state: 0, retry: 0 }); }
+    for (const [k, t] of this.lite) if (!want.has(k) && !t.busy) { this.dispose(t); this.lite.delete(k); }
   }
   tri(n, s) { return triangles(n, s); }
   coarse(t) { const d = Math.hypot(t.d, this.high || 0), st = t.far ? d < 4500 ? 1 : d < 12000 ? 2 : 4 : d < 700 ? 1 : 2; if (t.st !== st && t.ground.geometry.index) { t.st = st; t.ground.geometry.index = triangles(t.n, st); } } // fewer triangles further off
@@ -93,6 +103,7 @@ export class World {
     this.lastNews = performance.now(); w.load--; const j = this.jobs.get(m.id); this.jobs.delete(m.id); if (!j) return; const t = j.t; t.busy = false;
     if (j.gen !== this.gen || t.dead) { m.tile?.bitmap?.close(); return; }
     if (!m.ok) { this.errors++; console.warn('tile failed', t.z, t.x, t.y, m.error); t.state = 0; t.tries = (t.tries || 0) + 1; t.retry = performance.now() + 2500 * t.tries; return; }
+    if (t.lite) { if (this.near.get(t.x + '/' + t.y)?.state === 3) { this.lite.delete(t.x + '/' + t.y); return; } const [X, Zz] = this.tilePos(t.z, t.x, t.y), g = t.group = new THREE.Group(); Object.assign(t, m.tile, { X, Zz, state: 3 }); g.position.set(X, 0, Zz); g.updateMatrixWorld(); const put = (geo, mat, mask) => this.steps.push(() => { if (t.dead) return; const me = new THREE.Mesh(geom(geo), mat); me.matrixAutoUpdate = false; me.frustumCulled = false; me.onAfterRender = seen; me.layers.mask = mask; g.add(me); me.updateMatrixWorld(true); }); if (m.tile.road) put(m.tile.road, this.mRoad, 6); if (m.tile.misc) put(m.tile.misc, this.mMisc, 1); t.road = t.misc = null; this.scenes.far.add(g); return; }
     if (!t.far && !t.redo && worstStep(m.tile, edgePins(this.near.values(), ...this.tilePos(t.z, t.x, t.y), this.S)) > .3) { t.redo = true; t.state = 0; t.retry = 0; m.tile.bitmap?.close(); return; } // built at the same time as a neighbour and does not meet it: once more, knowing its heights
     Object.assign(t, m.tile); const [X, Zz] = this.tilePos(t.z, t.x, t.y); t.X = X; t.Zz = Zz; t.green = Math.max(150, 5200 - Math.max(0, Math.abs(m.tile.lat) - 18) * 78) - 260;
     const g = t.group = new THREE.Group(); g.position.set(X, 0, Zz); g.updateMatrixWorld(); t.res = [];
@@ -112,9 +123,9 @@ export class World {
     });
     if (t.far) return;
     if (t.road) push(() => { add(geom(t.road), this.mRoad, { receiveShadow: true, renderOrder: 1 }).layers.mask = 6; t.road = null; }); // the water never sees a road from above
-    if (t.building) push(() => { add(geom(t.building), this.mBuild, { castShadow: true, receiveShadow: true }).layers.enable(2); t.building = null; });
+    if (t.building) push(() => { if (this.keep?.(t)) t.bIdx = t.building.index; else t.homes = null; (t.house = add(geom(t.building), this.mBuild, { castShadow: true, receiveShadow: true })).layers.enable(2); t.building = null; });
     push(() => {
-      if (t.misc) add(geom(t.misc), this.mMisc, { castShadow: true, receiveShadow: true }).layers.enable(2); t.misc = null;
+      if (t.misc) add(geom(t.misc), this.mMisc, { castShadow: true, receiveShadow: true }).layers.enable(2); t.misc = null; if (t.wires) { const w = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(t.wires, 3)), WIRE); w.frustumCulled = false; w.matrixAutoUpdate = false; w.layers.set(1); w.renderOrder = 4; g.add(w); w.updateMatrixWorld(true); t.wires = null; }
       t.chunks = t.trees.map((a, i) => ({ a, x: X + ((i % 4) + .5) * t.S / 4, z: Zz + ((i >> 2) + .5) * t.S / 4, m: null, lod: -1 })); t.trees = null;
       t.state = 3; this.onTile?.(t);
     });

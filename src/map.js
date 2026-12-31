@@ -46,6 +46,9 @@ export class Globe {
     this.m.getSource('trip').setData({ type: 'FeatureCollection', features: pts ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: pts.map(p => [p[1], p[0]]) } }] : [] });
     if (pts && fit) { this.idle = false; const x = pts.map(p => p[1]), y = pts.map(p => p[0]), lo = [Math.min(...few(x)), Math.min(...few(y))], hi = [Math.max(...few(x)), Math.max(...few(y))]; this.m.fitBounds([lo, hi], { padding: 60, duration: 1600, maxZoom: 14 }); }
   }
+  stops(list) { // numbered flags for the stations of a train journey
+    for (const m of this.flags || []) m.remove(); this.flags = list.map(s => { const d = document.createElement('div'); d.className = 'flag'; d.textContent = s.n; return new maplibregl.Marker({ element: d }).setLngLat([s.lon, s.lat]).addTo(this.m); });
+  }
   async pick(lat, lon, name, fly = true, zoom = 12.5, sub, extra = {}) {
     this.idle = false; this.pin.setLngLat([lon, lat]).addTo(this.m); const p = { acc: 30, ...extra, lat, lon, name, sub }, road = extra.road && this.roadName(lat, lon); if (road) p.name = road; this.onPick(p); if (fly) this.m.flyTo({ center: [lon, lat], zoom, duration: 2600, essential: false }); if (name) return;
     try { const r = await fetch(`https://photon.komoot.io/reverse?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}&lang=en`), f = (await r.json()).features[0]; if (f && this.pin.getLngLat().lat === lat) { const [a, b] = label(f.properties); this.onPick(extra.road ? { ...p, name: road || f.properties.street || 'This road', sub: [f.properties.city || f.properties.district || f.properties.county, f.properties.state, f.properties.country].filter((v, i, l) => v && l.indexOf(v) === i).slice(0, 2).join(', ') || b } : { ...p, name: a, sub: b }); } } catch { /* naming is a nicety */ }

@@ -1,0 +1,27 @@
+// Follows a planned train journey: sets the points at every junction so that the train stays on its way, says when the track
+// beside is the right one, where the next stop is, and whether the train has to leave the station the other way round.
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+
+export class RailNav {
+  constructor(route, all = false) { this.route = route; this.all = all; this.i = 1; this.k = 0; this.s = 0; this.d = 0; this.on = true; this.xz = null; this.known = new Map(); this.away = 0; }
+  get stop() { return this.route.stops[this.i]; } get left() { return Math.max(0, this.route.length - this.s); }
+  frame(w) { if (this.xz && this.M === w.M && this.ox === w.ox && this.oy === w.oy) return; const r = this.route; this.M = w.M; this.ox = w.ox; this.oy = w.oy; this.xz = new Float64Array(r.n * 2); for (let i = 0; i < r.n; i++) { const p = w.toXZ(r.pts[i][0], r.pts[i][1]); this.xz[2 * i] = p.x; this.xz[2 * i + 1] = p.z; } for (const s of r.stops) Object.assign(s, w.toXZ(s.lat, s.lon)); this.known.clear(); }
+  // How far a point is from the way, looked for from s0 on, never before the last stop: { d, s }. Where a journey turns back, both
+  // legs lie on the same track, or side by side: the one that leads the way we are heading (dx, dz) counts
+  off(x, z, s0, ahead = 2500, back = 400, dx = 0, dz = 0) { const { s, n, stops } = this.route, X = this.xz, from = Math.max(s0 - back, this.i > 1 ? Math.min(stops[this.i - 1].s, this.route.length - 60) - 1 : 0); let lo = 0, hi = n - 1; while (lo < hi) { const m = (lo + hi) >> 1; s[m] < from ? lo = m + 1 : hi = m; } let bd = 1e9, bs = s0, bt = 0; for (let i = Math.max(1, lo); i < n && s[i - 1] <= s0 + ahead; i++) { const ax = X[2 * i - 2], az = X[2 * i - 1], ex = X[2 * i] - ax, ez = X[2 * i + 1] - az, L2 = ex * ex + ez * ez || 1, u = clamp(((x - ax) * ex + (z - az) * ez) / L2, 0, 1), against = (ex * dx + ez * dz) / Math.sqrt(L2) < -.2 ? 16 : 0, at = s[i - 1] + (s[i] - s[i - 1]) * u, d = Math.hypot(ax + ex * u - x, az + ez * u - z) + against; if (d < bd - .01 && at >= from) { bd = d; bs = at; bt = against; } } return { d: bd - bt, s: bs }; }
+  dir(s0) { const { s, n } = this.route, X = this.xz; let i = 1; while (i < n - 1 && s[i] < s0) i++; const ex = X[2 * i] - X[2 * i - 2], ez = X[2 * i + 1] - X[2 * i - 1], L = Math.hypot(ex, ez) || 1; return [ex / L, ez / L]; }
+  // Called now and then with the place of the train
+  move(x, z, v, dx, dz) { if (!this.xz) return; const q = this.off(x, z, this.s, 1200 + v * 4, 700, dx, dz); this.d = q.d; if (q.d < 400) this.s = q.s; const s = this.route.s; while (this.k < this.route.n - 2 && s[this.k + 1] < this.s) this.k++; while (this.k > 0 && s[this.k] > this.s) this.k--; }
+  // Which way on at the end of the segment a cursor is on? Null for the usual one
+  next(l, c) {
+    const key = c.t.x + '/' + c.t.y + ':' + c.p.o + ':' + c.dir + ':' + c.i, had = this.known.get(key); if (had !== undefined && (!had || had.t.state === 3)) return had; const o = l.ways(c); if (o.length < 2) { this.known.set(key, null); return null; }
+    const from = this.off(c.b[0], c.b[1], this.s, 9000, 900, c.b[0] - c.a[0], c.b[1] - c.a[1]); if (from.d > 260) return null; const D = o.map(() => 0), run = o.map(q => ({ t: q.t, p: q.p, dir: q.dir, i: q.i, u: 0, a: q.a, b: q.b, len: q.len, want: 0 })), open = o.map(() => true); let best = 0, sure = true, was = 0;
+    for (const far of [60, 150, 320, 700, 1300]) { o.forEach((q, i) => { if (!open[i]) return; if (!l.advance(run[i], far - was, 'main', 0)) { open[i] = false; const e = l.at(run[i]), t = l.w.tileAt(e.x + e.dx * 30, e.z + e.dz * 30); if (!t || t.state < 3) sure = false; else D[i] += 60; /* a dead end */ return; } const e = l.at(run[i]), w = this.off(e.x, e.z, from.s, far + 900, 300, e.dx, e.dz); D[i] = Math.max(D[i] * .3, w.d + Math.max(0, from.s + far * .5 - w.s) * .2); }); was = far; best = D.indexOf(Math.min(...D)); const rest = D.filter((_, i) => i !== best); if (Math.min(...rest) - D[best] > 9) break; }
+    if (D[0] - D[best] < 3.5) best = 0; const q = best ? o[best] : null, r = q && { t: q.t, p: q.p, dir: q.dir, i: q.i, a: q.a, b: q.b, len: q.len }; if (sure) this.known.set(key, r); return r;
+  }
+  // How far a cursor strays from the way over the next stretch
+  stray(l, c, D = 900) { D = Math.min(D, (this.stop?.s ?? this.route.length) - this.s - 60); /* only as far as the next stop: the way may turn back there */ const k = { ...c, want: 0, guide: this }; let m = 0, s0 = null; for (let d = 0; d < D; d += 90) { if (!l.advance(k, 90, 'main', 0)) return d > 180 ? m + 25 : m; const e = l.at(k), w = this.off(e.x, e.z, s0 ?? this.s, 2200, 300, e.dx, e.dz); s0 = w.s; m = Math.max(m, w.d); } return m; }
+  // The next stop as seen along the track ahead (points P twelve metres apart): { name, k, at }
+  ahead(P, len, end) { const t = this.stop; if (!t) return null; let bd = 520, j = -1; for (let i = 0; i < P.length; i++) { if (Math.abs(this.s + P[i].s - t.s) > 900 + P[i].s * .1) continue; const d = Math.hypot(P[i].x - t.x, P[i].z - t.z); if (d < bd) { bd = d; j = i; } } if (j < 0 || j === P.length - 1 && end === Infinity) return null; const p = P[j], at = p.s + (t.x - p.x) * p.dx + (t.z - p.z) * p.dz; return { name: t.name, k: 'nav' + this.i, nav: true, s: at, x: t.x, z: t.z, at: Math.min(at + Math.min(90, len / 2), end - 6) }; }
+  turned(q) { const [x, z] = this.dir(this.s + 90); return q.dx * x + q.dz * z < -.25; } // the way leads out behind us
+}

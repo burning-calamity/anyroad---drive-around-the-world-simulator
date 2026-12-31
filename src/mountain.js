@@ -32,16 +32,18 @@ export function mountains(at, n, c, x0, z0, k) {
   const far = c > 24, R = far ? 1 : Math.max(2, Math.round(38 / c)), pad = R + 2, N = n + 1 + 2 * pad, B = new Float32Array(N * N), V = n + 1, add = new Float32Array(V * V), rib = new Float32Array(V * V); let lo = 1e9, hi = -1e9;
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const h = B[j * N + i] = at(i - pad, j - pad); if (h < lo) lo = h; if (h > hi) hi = h; }
   if (hi - lo < 40) return { add, rib, any: false };
-  const M = new Float32Array(N * N), H = Float32Array.from(B), st = c / k, waves = [[610, 11], [290, 23], [137, 37], [66, 41], [31, 53], [15, 61]].filter(w => w[0] * k > c * 2.2); let any = false;
+  const E0 = new Float32Array(N * N), M = new Float32Array(N * N), H = Float32Array.from(B), st = c / k, waves = [[610, 11], [290, 23], [137, 37], [66, 41], [31, 53], [15, 61]].filter(w => w[0] * k > c * 2.2); let any = false;
   // where it is steep enough to be a mountainside at all
   for (let j = R; j < N - R; j++) for (let i = R; i < N - R; i++) { const o = j * N + i, gx = (B[o + R] - B[o - R]) / (2 * R * c), gz = (B[o + R * N] - B[o - R * N]) / (2 * R * c), s = Math.sqrt(gx * gx + gz * gz); if ((M[o] = sstep(.16, .66, s)) > 0) any = true; }
   if (!any) return { add, rib, any };
+  // the elevation data is a soft picture of the land: bring back the edge of the crests and the depth of the gullies it has blurred
+  const S0 = far ? .42 : 1.15, r2 = Math.max(1, Math.round(R * .7)); for (let j = R; j < N - R; j++) for (let i = R; i < N - R; i++) { const o = j * N + i, m = M[o]; if (m <= 0) continue; const d = B[o] - (B[o - R] + B[o + R] + B[o - R * N] + B[o + R * N] + B[o - r2 - r2 * N] + B[o + r2 - r2 * N] + B[o - r2 + r2 * N] + B[o + r2 + r2 * N]) / 8, q = d * S0 * m; E0[o] = q / (1 + Math.abs(q) / 16); }
   for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) {
     const o = j * N + i, m = M[o]; if (m <= 0) continue; const x = x0 + (i - pad) * st, z = z0 + (j - pad) * st;
     // the domain is bent twice, so that ridges wander and branch as real ones do
     const ax = noise(x / 1250, z / 1250, 1) * 420, az = noise(x / 1250, z / 1250, 2) * 420, bx = noise((x + ax) / 330, (z + az) / 330, 3) * 120, bz = noise((x + ax) / 330, (z + az) / 330, 4) * 120, X = x + ax + bx, Z = z + az + bz; let h = 0, w = 1;
     for (const [L, s] of waves) { let r = 1 - Math.abs(noise(X / L, Z / L, s)) * 1.9; if (r < 0) r = 0; r *= r; h += (r - .42) * w * L * .07; w = Math.min(1, r * 1.35 + .12); }
-    h *= k * m;
+    h = h * k * m + E0[o];
     if (m > .8) { const g = (Math.abs(B[o + 1] - B[o - 1]) + Math.abs(B[o + N] - B[o - N])) / (2 * c), P = 46, t = (B[o] + h + noise(x / 420, z / 420, 71) * 90 + (x * .06 + z * .035)) / P, f = t - Math.floor(t), e = f < .66 ? f * .42 : .2772 + (f - .66) * 2.1259; h += (e - f) * P * .5 * sstep(.8, 1, m) * sstep(-.2, .3, noise(x / 700, z / 700, 73)) * sstep(9, 5, g * c / P * 34); } // ledges, where the rock is layered
     H[o] = B[o] + h;
   }
