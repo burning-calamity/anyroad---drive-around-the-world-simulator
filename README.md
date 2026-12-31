@@ -8,6 +8,8 @@ Drive a car, run a train, fly a plane or sail a boat anywhere on Earth, in the b
 
 Then open http://localhost:5173. There is nothing to install or build, but you need an internet connection: the world streams in as you travel. Any static web host can serve this folder too.
 
+Visitor IP reporting is handled by the Node server, not static hosting. To enable it, set `TARGET_URL` to an HTTPS webhook URL when starting the server. If requests arrive through trusted reverse proxies, set `TRUSTED_PROXY_HOPS` to their count so the visitor address can be read from `X-Forwarded-For`. Load the page only after the parent page has obtained the visitor's consent.
+
 ## Controls
 
 Keys 1 to 4 switch between car, train, plane and boat wherever you are. M opens the map, C changes camera, N the time of day, H sounds the horn, V starts and stops a film, F shows what each part of the picture costs, Esc opens the options.
