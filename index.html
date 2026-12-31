@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Anyroad: drive, ride and fly anywhere on Earth</title>
-<meta name="description" content="Pick any spot on the globe, then drive its real roads, take a train down its real railways or fly over it all.">
+<title>Anyroad: drive, ride, fly and sail anywhere on Earth</title>
+<meta name="description" content="Pick any spot on the globe, then drive its real roads, take a train down its real railways, sail its waters or fly over it all.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230a4da2'/><path d='M12 28 15 5h2l3 23' fill='none' stroke='white' stroke-width='2.6'/><path d='M16 9v3m0 4v4m0 4v4' stroke='%23ffcc00' stroke-width='2'/></svg>">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17,7 +17,7 @@
 
 <div id="hud" aria-hidden="true">
   <div id="sign"><b id="ref"></b><div><strong id="road">Off road</strong><span id="place"></span></div></div>
-  <div id="modes"><button data-act="car"><kbd>1</kbd>Car</button><button data-act="train"><kbd>2</kbd>Train</button><button data-act="plane"><kbd>3</kbd>Plane</button></div>
+  <div id="modes"><button data-act="car"><kbd>1</kbd>Car</button><button data-act="train"><kbd>2</kbd>Train</button><button data-act="plane"><kbd>3</kbd>Plane</button><button data-act="boat"><kbd>4</kbd>Boat</button></div>
   <div id="keys">
     <button data-act="map"><kbd>M</kbd>Map</button><button data-act="auto" id="kAuto"><kbd>G</kbd><span id="autoLabel">Autodrive</span></button><button data-act="extreme" data-only="car" id="kWild"><kbd>X</kbd><span id="wildLabel">Extreme</span></button><button data-act="land" data-only="plane"><kbd>L</kbd>Land for me</button><button data-act="skip" id="kSkip" hidden><kbd>J</kbd>Skip ahead</button><button data-act="sprint" data-only="car"><kbd>T</kbd><span id="sprintLabel">Sprint</span></button><button data-act="left" data-only="train"><kbd>A</kbd>Track left</button><button data-act="right" data-only="train"><kbd>D</kbd>Track right</button><button data-act="reset"><kbd>R</kbd><span id="resetLabel">Back to road</span></button><button data-act="cam"><kbd>C</kbd>Camera</button><button data-act="time"><kbd>N</kbd>Time</button><button data-act="rec"><kbd>V</kbd><span id="recLabel">Record</span></button><button data-act="pause"><kbd>Esc</kbd>Options</button>
   </div>
@@ -40,7 +40,7 @@
   <div id="globe"></div>
   <section id="panel">
     <header><h1>Anyroad</h1><p id="tag">Drive anywhere on Earth, on its real roads.</p></header>
-    <div id="tabs" role="group" aria-label="What to drive"><button type="button" data-ride="car">Car</button><button type="button" data-ride="train">Train</button><button type="button" data-ride="plane">Plane</button></div>
+    <div id="tabs" role="group" aria-label="What to drive"><button type="button" data-ride="car">Car</button><button type="button" data-ride="train">Train</button><button type="button" data-ride="plane">Plane</button><button type="button" data-ride="boat">Boat</button></div>
     <form id="search" role="search"><input id="q" type="search" placeholder="Street, city or pass" autocomplete="off" aria-label="Search for a place"><button>Search</button></form>
     <ul id="results" hidden></ul>
     <div id="picked"><div><strong id="pName">Pick a spot on the globe</strong><span id="pSub">Click the map, search, or choose a road below</span></div><button id="go" disabled>Drive here</button><div id="ends"><button id="setA" type="button" disabled>Start from here</button><button id="setB" type="button" disabled>Drive me here</button></div></div>
@@ -78,7 +78,7 @@
     <label>Sound <select id="oS"><option value="1">On</option><option value="0">Off</option></select></label>
     <label>Time of day <input id="oH" type="range" min="0" max="24" step="0.25"></label>
   </div>
-  <dl><div><dt>W A S D / arrows</dt><dd>Drive</dd></div><div><dt>Space</dt><dd>Handbrake</dd></div><div><dt>Shift</dt><dd>Boost</dd></div><div><dt>Drag mouse</dt><dd>Look around</dd></div><div><dt>H</dt><dd>Horn</dd></div><div><dt>1 2 3</dt><dd>Car, train, plane</dd></div><div><dt>Train</dt><dd>W S speed, A D junctions</dd></div><div><dt>Plane</dt><dd>Arrows fly, W S power</dd></div><div><dt>G</dt><dd>Autodrive on or off</dd></div><div><dt>Gamepad</dt><dd>Sticks and triggers</dd></div></dl>
+  <dl><div><dt>W A S D / arrows</dt><dd>Drive</dd></div><div><dt>Space</dt><dd>Handbrake</dd></div><div><dt>Shift</dt><dd>Boost</dd></div><div><dt>Drag mouse</dt><dd>Look around</dd></div><div><dt>H</dt><dd>Horn</dd></div><div><dt>1 2 3 4</dt><dd>Car, train, plane, boat</dd></div><div><dt>Train</dt><dd>W S speed, A D junctions</dd></div><div><dt>Plane</dt><dd>Arrows fly, W S power</dd></div><div><dt>Boat</dt><dd>W S engine, A D rudder</dd></div><div><dt>G</dt><dd>Autodrive on or off</dd></div><div><dt>Gamepad</dt><dd>Sticks and triggers</dd></div></dl>
   <div class="row"><button id="pResume">Keep driving</button><button id="pLink">Copy link to this spot</button><button id="pMap">Go somewhere else</button></div>
 </div></div>
 <script src="vendor/maplibre-gl.js"></script>
