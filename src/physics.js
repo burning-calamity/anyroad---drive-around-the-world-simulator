@@ -41,7 +41,7 @@ export class CarBody {
   handle(mode, aid = false) { this.mode = HANDLING[mode] ? mode : 'easy'; this.aid = aid; this.H = aid ? { ...HANDLING[this.mode], ...STEADY } : HANDLING[this.mode]; }
   get easy() { return this.mode === 'easy'; }
   setSpec(s) { this.s = s; const m = s.mass; this.I = new Vector3(m / 12 * (s.H ** 2 + (2 * s.L) ** 2), m / 12 * ((2 * s.W) ** 2 + (2 * s.L) ** 2) * 1.05, m / 12 * ((2 * s.W) ** 2 + s.H ** 2) * 1.7); }
-  place(x, y, z, heading) { this.pos.set(x, y + this.s.com + .1, z); this.vel.set(0, 0, 0); this.ang.set(0, 0, 0); this.quat.setFromAxisAngle(v1.set(0, 1, 0), heading); this.wet = 0; this.over = 0; this.parked = true; }
+  place(x, y, z, heading) { this.pos.set(x, y + this.s.com + .1, z); this.vel.set(0, 0, 0); this.ang.set(0, 0, 0); this.quat.setFromAxisAngle(v1.set(0, 1, 0), heading); this.wet = 0; this.over = 0; this.lost = 0; this.parked = true; this.floor = null; this.sx = undefined; }
   get speed() { return this.vel.length(); }
   addForce(fv, pt) { F.add(fv); T.add(v3.copy(pt).sub(this.pos).cross(fv)); }
   velAt(pt, out) { return out.copy(pt).sub(this.pos).cross(this.ang).negate().add(this.vel); }
@@ -51,8 +51,13 @@ export class CarBody {
   }
   update(dt, inp, world) {
     this.hit = 0; const k = Math.max(1, Math.ceil(dt * 240)), h = dt / k; for (let i = 0; i < k; i++) this.step(h, inp, world);
-    const wet = this.wheels.filter(w => w.g.water && w.contact).length > 2; this.wet = wet ? (this.wet || 0) + dt : 0;
+    this.lost = this.astray ? (this.lost || 0) + dt : 0; const wet = this.wheels.filter(w => w.g.water && w.contact).length > 2; this.wet = wet ? (this.wet || 0) + dt : 0;
     up.set(0, 1, 0).applyQuaternion(this.quat); this.over = up.y < .25 && this.speed < 4 ? (this.over || 0) + dt : 0;
+  }
+  // The ground at a spot of the car. Behind the wall of a tunnel there is no floor, only the mountain on top: the tunnel floor goes on there
+  under(world, x, z, y, o) {
+    world.ground(x, z, y, o, this.pos.y); const f = this.floor; o.lost = false;
+    if (o.up && f && o.h > this.pos.y + 1.4) { o.h = f.h + clamp((x - f.x) * f.gx + (z - f.z) * f.gz, -3, 3); o.road = o.tunnel = o.lost = true; o.kind = 0; o.water = o.up = false; o.cls = 0; } return o;
   }
   step(dt, inp, world) {
     const s = this.s, m = s.mass, ho = this.H; F.set(0, -m * G, 0); T.set(0, 0, 0);
@@ -78,17 +83,17 @@ export class CarBody {
     this.boost = clamp(this.boost + (boost ? -dt / 5 : dt / 9), 0, 1); if (boost && this.boost < .01) this.boost = -.0001;
     const eng = drive * Math.min(s.force * (boost ? 1.35 : 1), s.power * (boost ? 1.9 : 1) / Math.max(3, Math.abs(vf))) * .92;
     const idle = Math.abs(inp.throttle) + inp.brake < .02; if (!idle || this.chute) this.parked = false;
-    let grounded = 0; this.offroad = 0;
+    let grounded = 0, bank = false; this.offroad = 0;
     for (const w of this.wheels) {
       const front = w.z > 0; P.set(w.x * s.track, .04, w.z * s.base).applyQuaternion(this.quat).add(this.pos); w.contact = false;
-      const g = world.ground(P.x, P.z, P.y - s.radius, w.g); if (!g.ok) { if (P.y - s.radius < g.h) this.vel.y = Math.max(this.vel.y, 0); }
-      const e = .35, hx = world.ground(P.x + e, P.z, P.y - s.radius, G1).h, hz = world.ground(P.x, P.z + e, P.y - s.radius, G1).h, sink = g.water ? 1.2 : 0;
+      const g = this.under(world, P.x, P.z, P.y - s.radius, w.g); if (!g.ok) { if (P.y - s.radius < g.h) this.vel.y = Math.max(this.vel.y, 0); }
+      const e = .35, hx = this.under(world, P.x + e, P.z, P.y - s.radius, G1).h, hz = this.under(world, P.x, P.z + e, P.y - s.radius, G1).h, sink = g.water ? 1.2 : 0;
       n.set(clamp((g.h - hx) / e, -2.2, 2.2), 1, clamp((g.h - hz) / e, -2.2, 2.2)).normalize();
       const un = up.dot(n); w.pt.set(P.x, g.h, P.z); if (un < .25) { w.comp = 0; continue; }
       const dist = (P.y - g.h + sink) * n.y / un, comp = s.rest + s.radius - dist; w.comp = comp; w.slip = 0;
       if (comp <= 0) continue;
       grounded++; w.contact = true; if (!g.road) this.offroad++;
-      this.velAt(w.pt, v2); const vn = v2.dot(n); let N = s.k * comp - s.c * vn; if (comp > s.travel) N += s.k * 5 * (comp - s.travel) - s.c * 1.5 * Math.min(0, vn); if (vn > .4 && comp > s.travel * .7) N *= .35; N = clamp(N, 0, m * G * 5);
+      this.velAt(w.pt, v2); const vn = v2.dot(n); let N = s.k * comp - s.c * vn; if (comp > s.travel) N += s.k * 5 * (comp - s.travel) - s.c * 1.5 * Math.min(0, vn); if (vn > .4 && comp > s.travel * .7) N *= .35; N = clamp(N, 0, m * G * (g.up ? 1.6 : 5)); // run into a bank steeper than a wheel can climb, the car is lifted out of it, not thrown
       this.addForce(f.copy(n).multiplyScalar(N), w.pt);
       // tyre
       const a = front ? this.steer : 0; wf.set(Math.sin(a), 0, Math.cos(a)).applyQuaternion(this.quat); wf.addScaledVector(n, -wf.dot(n)).normalize(); ws.copy(n).cross(wf);
@@ -106,6 +111,8 @@ export class CarBody {
       // act part-way up towards the centre of mass so hard cornering leans rather than rolls the car
       r.copy(w.pt).sub(this.pos); const rh = r.dot(up); r.addScaledVector(up, -rh * .72); T.add(v3.copy(r).cross(f));
       const drag = g.water ? 900 : g.road ? 0 : 26; if (drag) this.addForce(f.copy(v2).multiplyScalar(-drag), w.pt);
+      // a steep bank is not a ramp: taken fast, it swallows the speed instead of throwing the car over the roofs
+      if (!g.road && n.y < .98 && v2.x * n.x + v2.z * n.z < 0) { const hv = Math.hypot(v2.x, v2.z), much = hv - 13, rise = -(v2.x * n.x + v2.z * n.z) / n.y / (hv + .1); if (much > 0) { const k = m * 1.2 * clamp((rise - .2) / .3, 0, 1) * much / hv; F.x -= v2.x * k; F.z -= v2.z * k; if (rise > .3) bank = true; } }
       const target = hb ? 0 : lv + (over > 1.1 && drive ? Math.sign(eng) * 9 * Math.min(1, over - 1) : 0); w.spin = target / s.radius;
     }
     this.grounded = grounded;
@@ -122,22 +129,34 @@ export class CarBody {
     // shell against ground
     for (let i = 0; i < 8; i++) {
       P.set(i & 1 ? s.W * .9 : -s.W * .9, i & 4 ? s.H - s.com - .08 : -s.com + s.radius * .75, i & 2 ? s.L * .93 : -s.L * .93).applyQuaternion(this.quat).add(this.pos);
-      // only surfaces the shell has just touched count, never a deck passing overhead
-      const g = world.ground(P.x, P.z, P.y - .4, G1), pen = g.h - (g.water ? 1.2 : 0) - P.y; if (pen <= 0 || pen > .6 || !g.ok) continue;
+      // only surfaces the shell has just touched count, or those that lie under the middle of the car, never a deck passing overhead
+      const g = this.under(world, P.x, P.z, P.y - .4, G1), pen = g.h - (g.water ? 1.2 : 0) - P.y; if (pen <= 0 || pen > .6 && (g.up || g.h > this.pos.y) || !g.ok) continue;
       this.velAt(P, v2); const N = clamp(m * 160 * pen - m * 9 * v2.y, 0, m * 60) * (v2.y > .3 ? .25 : 1); f.set(0, N, 0); const hs = Math.hypot(v2.x, v2.z);
       if (hs > .1) { const mu = Math.min(.45 * N, hs * m / 8 / dt * .3); f.x = -v2.x / hs * mu; f.z = -v2.z / hs * mu; } this.addForce(f, P); this.hit = Math.max(this.hit, Math.min(6, -v2.y * .5)); this.scrape = hs;
     }
     this.vel.addScaledVector(F, dt / m);
     q1.copy(this.quat).conjugate(); T.applyQuaternion(q1); v2.copy(this.ang).applyQuaternion(q1); v2.x += T.x / this.I.x * dt; v2.y += T.y / this.I.y * dt; v2.z += T.z / this.I.z * dt;
     const yd = inp.hand ? .15 : grounded ? ho.yaw : .3; v2.x *= 1 - .6 * dt; v2.z *= 1 - .6 * dt; v2.y *= 1 - yd * dt; this.ang.copy(v2.applyQuaternion(this.quat)); if (this.ang.lengthSq() > 64) this.ang.setLength(8);
-    this.pos.addScaledVector(this.vel, dt); const w = this.ang, q = this.quat; q1.set(w.x * dt / 2, w.y * dt / 2, w.z * dt / 2, 0).multiply(q); q.set(q.x + q1.x, q.y + q1.y, q.z + q1.z, q.w + q1.w).normalize();
+    if (bank && this.vel.y > 8.5) this.vel.y = 8.5; const y0 = this.pos.y; this.pos.addScaledVector(this.vel, dt); this.rest(world, y0); const w = this.ang, q = this.quat; q1.set(w.x * dt / 2, w.y * dt / 2, w.z * dt / 2, 0).multiply(q); q.set(q.x + q1.x, q.y + q1.y, q.z + q1.z, q.w + q1.w).normalize();
     this.solids(world);
   }
+  // However fast it comes down, and whichever way up, the middle of the car never passes through what it was above a moment ago
+  rest(world, y0) {
+    const p = this.pos, v = this.vel, g = this.under(world, p.x, p.z, y0 - .4, G2); if (!g.ok) return; const e = 1, slope = () => { const a = this.under(world, p.x + e, p.z, y0 - .4, G1).h - g.h, b = this.under(world, p.x, p.z + e, y0 - .4, G1).h - g.h; return [clamp(a / e, -.7, .7), clamp(b / e, -.7, .7)]; };
+    if (g.tunnel) { if (!g.lost) { const f = this.floor ||= { n: 0, gx: 0, gz: 0 }; if (f.n-- <= 0) { f.n = 12; const [a, b] = slope(); f.gx = clamp(a, -.12, .12); f.gz = clamp(b, -.12, .12); } f.h = g.h; f.x = p.x; f.z = p.z; } const top = g.h + 4.2; if (y0 <= top + .05 && p.y > top) { p.y = top; if (v.y > 0) v.y *= -.1; } } else if (!g.up) this.floor = null;
+    this.astray = !!g.lost; const low = g.h - (g.water ? 1.2 : 0) + .2; if (p.y >= low) return; const [a, b] = slope(), up = clamp(a * v.x + b * v.z, 0, 8); if (v.y < up) { this.hit = Math.max(this.hit, Math.min(7, (up - v.y) * .3)); v.y = up; } p.y = low;
+  }
+  // Pushed by another car, or simply very fast, it may be behind a wall before the wall is asked: put it back on its own side
+  hem(world, t) {
+    const p = this.pos, ox = this.sx, oz = this.sz, dx = p.x - ox, dz = p.z - oz, d = Math.hypot(dx, dz); if (!(d > .25 && d < 9)) return; const s = this.s, y0 = p.y - s.com + .35, y1 = p.y + s.H - s.com, W = t.walls; let first = 1, hx = 0, hz = 0;
+    for (const u of d > 3 ? [0, .5, 1] : [0, 1]) { const [a, b] = world.nearCells(t, t.wallGrid, ox + dx * u - t.X, oz + dz * u - t.Zz); for (let k = a; k < b; k++) { const i = t.wallGrid.list[k] * 6; if (W[i + 4] > y1 || W[i + 5] < y0) continue; const ax = W[i] + t.X - ox, az = W[i + 1] + t.Zz - oz, ex = W[i + 2] - W[i], ez = W[i + 3] - W[i + 1], D = dx * ez - dz * ex; if (Math.abs(D) < 1e-6) continue; const q = (ax * ez - az * ex) / D, r = (ax * dz - az * dx) / D; if (q > 0 && q < first && r >= 0 && r <= 1) { first = q; const l = Math.hypot(ex, ez), sg = D > 0 ? 1 : -1; hx = -ez / l * sg; hz = ex / l * sg; } } }
+    if (first === 1) return; const vn = this.vel.x * hx + this.vel.z * hz; p.x = ox + dx * first + hx * .3; p.z = oz + dz * first + hz * .3; if (vn < 0) { this.vel.x -= vn * 1.1 * hx; this.vel.z -= vn * 1.1 * hz; this.hit = Math.max(this.hit, -vn); }
+  }
   solids(world) { // walls and tree trunks, resolved in plan view with a row of discs
-    const s = this.s, t = world.tileAt(this.pos.x, this.pos.z); if (!t || !t.wallGrid || t.state < 2) return;
+    let t = world.tileAt(this.pos.x, this.pos.z); const s = this.s; if (!t || !t.wallGrid || t.state < 2) { this.sx = undefined; return; } this.hem(world, t); const t0 = t;
     fwd.set(0, 0, 1).applyQuaternion(this.quat); const R = s.W + .02, y0 = this.pos.y - s.com + .35, y1 = this.pos.y + s.H - s.com;
     const nd = Math.max(1, Math.ceil((s.L - R) / R)); for (let c = -nd; c <= nd; c++) {
-      const o = c / nd * (s.L - R); let cx = this.pos.x + fwd.x * o - t.X, cz = this.pos.z + fwd.z * o - t.Zz;
+      const o = c / nd * (s.L - R); t = t0; let cx = this.pos.x + fwd.x * o - t.X, cz = this.pos.z + fwd.z * o - t.Zz; if (cx < 0 || cz < 0 || cx > t.S || cz > t.S) { const n = world.tileAt(cx + t.X, cz + t.Zz); if (n?.wallGrid && n.state >= 2) { cx += t.X - n.X; cz += t.Zz - n.Zz; t = n; } } // the nose may be over the edge of the map tile already
       const push = (nx, nz, pen, e) => {
         this.pos.x += nx * pen; this.pos.z += nz * pen; cx += nx * pen; cz += nz * pen; const rx = cx + t.X - nx * R - this.pos.x, rz = cz + t.Zz - nz * R - this.pos.z;
         const vx = this.vel.x + this.ang.y * rz, vz = this.vel.z - this.ang.y * rx, vn = vx * nx + vz * nz; if (vn >= 0) return;
@@ -152,6 +171,7 @@ export class CarBody {
       if (!t.treeGrid) continue; [a, b] = world.nearCells(t, t.treeGrid, cx, cz); const A = t.treeCol;
       for (let k = a; k < b; k++) { const i = t.treeGrid.list[k] * 4, dx = cx - A[i], dz = cz - A[i + 1], d = Math.hypot(dx, dz), rr = R + A[i + 3]; if (d < rr && d > 1e-5 && y0 < A[i + 2] + 5 && y1 > A[i + 2]) push(dx / d, dz / d, rr - d, .1); }
     }
+    this.sx = this.pos.x; this.sz = this.pos.z;
   }
 }
-const G1 = { h: 0 };
+const G1 = { h: 0 }, G2 = { h: 0 };

@@ -139,33 +139,34 @@ export class World {
       const half = t.S / 8, d = Math.hypot(Math.max(0, Math.abs(px - c.x) - half), Math.max(0, Math.abs(pz - c.z) - half)), lod = d < 130 ? 0 : d < 430 ? 1 : d < 1150 ? 2 : 3;
       if (lod < 3 && !c.m) {
         if (made > 0) continue; made++;
-        c.m = []; const by = [[], [], []]; for (let i = 0; i < c.a.length; i += 6) by[c.a[i + 4]].push(i);
+        c.m = []; const by = this.trees.map(() => []); for (let i = 0; i < c.a.length; i += 6) by[c.a[i + 4]].push(i);
         by.forEach((ix, ty) => {
           if (!ix.length) return; const im = new THREE.InstancedMesh(this.trees[ty][1], this.mTree, ix.length); im.ty = ty; im.customDepthMaterial = this.mTreeD;
-          ix.forEach((o, k) => { const r = c.a[o + 5], sc = c.a[o + 3] * (ty === 1 ? 1.1 : 1); m4.compose(p.set(c.a[o], c.a[o + 1], c.a[o + 2]), q.setFromAxisAngle(up, r * 40), s.set(sc, sc * (.85 + ((r * 77) % 1) * .4), sc)); im.setMatrixAt(k, m4); const v = .74 + ((r * 191) % 1) * .46, u = (r * 57) % 1; im.setColorAt(k, col.setRGB(v * (.86 + u * u * .42), v * (.96 + u * .06), v * (.8 + ((r * 31) % 1) * .2))); });
+          ix.forEach((o, k) => { const r = c.a[o + 5], sc = c.a[o + 3] * (ty === 1 ? 1.1 : 1); m4.compose(p.set(c.a[o], c.a[o + 1], c.a[o + 2]), q.setFromAxisAngle(up, r * 40), s.set(sc, sc * (.85 + ((r * 77) % 1) * .4), sc)); im.setMatrixAt(k, m4); const v = .74 + ((r * 191) % 1) * .46, u = (r * 57) % 1; if (ty === 6) { const w = .86 + u * .24, h = (r * 31) % 1; r < .3334 ? col.setRGB(1.02 * w, (.66 + h * .2) * w, (.74 + h * .17) * w) : r < .6667 ? col.setRGB((.62 + h * .3) * w, (.13 + h * .13) * w, .07 * w) : col.setRGB(.98 * w, (.62 + h * .16) * w, .10 * w); im.setColorAt(k, col); return; } /* blossom, red leaves, golden leaves */ im.setColorAt(k, col.setRGB(v * (.86 + u * u * .42), v * (.96 + u * .06), v * (.8 + ((r * 31) % 1) * .2))); });
           im.matrixAutoUpdate = false; im.computeBoundingSphere(); im.receiveShadow = true; t.group.add(im); im.updateMatrixWorld(true); c.m.push(im);
         });
         c.lod = -1;
       }
-      if (c.m && c.lod !== lod) { c.lod = lod; for (const im of c.m) { im.visible = lod < 3; if (lod < 3) im.geometry = this.trees[im.ty][Math.min(1, lod)]; im.castShadow = lod < 2; } }
+      if (c.m && c.lod !== lod) { c.lod = lod; for (const im of c.m) { im.visible = lod < 3; if (lod < 3) im.geometry = this.trees[im.ty][Math.min(1, lod)]; im.castShadow = lod < (im.ty === 12 ? 1 : 2); } }
     }
   }
   tileAt(x, z) { const S = this.S; return this.near.get(Math.floor(this.ox * N14 + x / S) + '/' + Math.floor(this.oy * N14 + z / S)); }
   terrainH(t, lx, lz) { const n = t.n, c = t.S / n, u = clamp(lx / c, 0, n - 1e-4), v = clamp(lz / c, 0, n - 1e-4), i = u | 0, j = v | 0, fu = u - i, fv = v - j, H = t.H, o = j * (n + 1) + i, a = H[o], b = H[o + 1], d = H[o + n + 1], e = H[o + n + 2]; return fu + fv < 1 ? a + (b - a) * fu + (d - a) * fv : e + (d - e) * (1 - fu) + (b - e) * (1 - fv); }
-  // Highest drivable surface that is not above a car at height y. Fills and returns `o`.
-  ground(x, z, y, o) {
-    const t = this.tileAt(x, z); o.road = false; o.kind = -1; o.tunnel = false; o.water = false; o.cls = 0; o.ok = false;
+  // Highest drivable surface that is not above a car at height y. Fills and returns `o`. mid: the height of the middle of the
+  // car, if known: whatever lies under that lies under the car, however deep a wheel or a corner has been pushed into it
+  ground(x, z, y, o, mid = -1e9) {
+    const t = this.tileAt(x, z); o.road = false; o.kind = -1; o.tunnel = false; o.water = false; o.cls = 0; o.ok = o.up = false;
     if (!t || !t.H || t.state < 2) { o.h = o.h ?? y; return o; }
-    o.ok = true; const lx = x - t.X, lz = z - t.Zz, ht = this.terrainH(t, lx, lz), lim = y + 1;
+    o.ok = true; const lx = x - t.X, lz = z - t.Zz, ht = this.terrainH(t, lx, lz), lim = Math.max(y + 1, mid + .1); y = Math.max(y, mid - .5);
     // Gather road surfaces under this point. Where several overlap at one level they are blended by how central
     // the point is to each, which keeps the surface continuous; a segment's rounded end only counts if nothing else does.
     const g = t.segGrid, G = t.segs, ci = clamp(lz / t.cell | 0, 0, g.N - 1) * g.N + clamp(lx / t.cell | 0, 0, g.N - 1); let n = 0, up = ht > lim ? ht : 1e9, useg = -1;
     for (let k = g.start[ci]; k < g.start[ci + 1]; k++) {
       const i = g.list[k] * 10, ex = G[i + 3] - G[i], ez = G[i + 4] - G[i + 1], L2 = ex * ex + ez * ez; if (!L2) continue;
-      const u0 = ((lx - G[i]) * ex + (lz - G[i + 1]) * ez) / L2, u = clamp(u0, 0, 1), dx = lx - G[i] - ex * u, dz = lz - G[i + 1] - ez * u, d = Math.sqrt(dx * dx + dz * dz), hw = G[i + 6], fl = G[i + 8], kb = G[i + 7] % 1, R = hw + (fl ? .25 : kb === .5 ? 2.8 : 1.6);
+      const u0 = ((lx - G[i]) * ex + (lz - G[i + 1]) * ez) / L2, u = clamp(u0, 0, 1), dx = lx - G[i] - ex * u, dz = lz - G[i + 1] - ez * u, d = Math.sqrt(dx * dx + dz * dz), hw = G[i + 6], fl = G[i + 8], kb = G[i + 7] % 1, tube = fl === 2 && Math.abs(u0 - .5) * Math.sqrt(L2) < Math.sqrt(L2) / 2 + 3, R = hw + (tube ? 3.4 : fl ? .25 : kb === .5 ? 2.8 : 1.6); // in a tunnel there is floor right up to the walls, and a little behind them
       if (d > R) continue;
       const h = G[i + 2] + (G[i + 5] - G[i + 2]) * u + .07 + (kb && !fl ? d > hw ? .1 : 0 : -(fl ? 0 : Math.max(0, d - hw) * .22));
-      if (h <= lim) { if (n < 24) { const c = CAND[n++]; c.h = h; c.i = i; c.in = u0 >= 0 && u0 <= 1; c.on = d <= hw; c.w = (R - d) * (R - d) + 1e-4; } } else if (h < up) { up = h; useg = d <= hw ? i : -1; }
+      if (h <= lim) { if (n < 24) { const c = CAND[n++]; c.h = h; c.i = i; c.in = u0 >= 0 && u0 <= 1; c.on = d <= hw || tube; c.w = (R - d) * (R - d) + 1e-4; } } else if (h < up) { up = h; useg = d <= hw ? i : -1; }
     }
     let best = ht <= lim ? ht : -1e9, seg = -1;
     if (n) {
@@ -175,7 +176,7 @@ export class World {
       const h = sh / sw; if (h > best - .5 || (score >= 2 && h > y - 1.7)) { // on a road, stay on it, even where the ground laps over (tunnel mouths)
         best = h; seg = score >= 2 ? bi : -1; }
     }
-    if (best < -1e8) { best = up; seg = useg; }
+    if (best < -1e8) { best = up; seg = useg; o.up = true; } // nothing below: the car is inside the ground, or under it
     o.h = best;
     if (seg >= 0) { o.road = true; o.kind = Math.floor(G[seg + 7]); o.tunnel = G[seg + 8] === 2; o.hw = G[seg + 6]; }
     else {
