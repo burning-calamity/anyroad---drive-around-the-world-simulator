@@ -11,6 +11,10 @@ export const SPOTS = { car: [
   ['Innsbruck', 'Austria, between the peaks', 47.2602, 11.3439], ['Queenstown', 'New Zealand, lake and mountains', -45.0211, 168.7392], ['Santos Dumont', 'Rio de Janeiro, by Sugarloaf', -22.9105, -43.1631], ['Heathrow', 'London, long and busy', 51.4700, -.4543],
   ['Madeira', 'Portugal, cliff-edge runway', 32.6979, -16.7745], ['Los Angeles', 'Over the beach at take-off', 33.9416, -118.4085], ['Toronto Island', 'City skyline off the wing', 43.6275, -79.3962], ['Lukla', 'Nepal, short and steep', 27.6869, 86.7297],
   ['Zermatt', 'Matterhorn, start in the air', 46.0207, 7.7491], ['Geneva', 'Lake and Mont Blanc', 46.2381, 6.1089], ['Haneda', 'Tokyo Bay', 35.5494, 139.7798], ['Grand Canyon', 'Arizona, start in the air', 36.1069, -112.1129],
+], boat: [
+  ['Venice', 'Grand Canal and lagoon', 45.4337, 12.3400], ['Geirangerfjord', 'Norway, under the waterfalls', 62.1120, 7.1550], ['Sydney Harbour', 'Past the Opera House', -33.8540, 151.2170], ['New York Harbor', 'Liberty and the skyline', 40.6930, -74.0330],
+  ['Seto Inland Sea', 'Japan, islands and great bridges', 34.3780, 133.8080], ['Ha Long Bay', 'Vietnam, between limestone towers', 20.8900, 107.0700], ['Bosporus', 'Istanbul, between two continents', 41.0470, 29.0290], ['Paris', 'Down the Seine, bridge after bridge', 48.8535, 2.3560],
+  ['Lake Como', 'Italy, villas and mountains', 45.9900, 9.2470], ['Santorini', 'Greece, inside the volcano', 36.4000, 25.4100], ['Middle Rhine', 'Germany, castles and barges', 50.1510, 7.7170], ['Hong Kong', 'Victoria Harbour', 22.2900, 114.1660],
 ] };
 const MORE = [[48.8738, 2.2950], [64.1466, -21.9426], [-33.8568, 151.2153], [36.1069, -112.1129], [27.9881, 86.25], [51.5007, -.1246], [41.8902, 12.4922], [-13.1631, -72.545], [1.2834, 103.8607], [36.4618, 25.3753], [25.1972, 55.2744], [46.0207, 7.7491], [-45.0312, 168.6626], [22.2850, 114.158], [19.6, -155.5], [57.27, -5.51], [28.75, -17.9], [44.17, 5.279], [30.33, 35.45], [47.12, 12.84], [59.33, 18.07], [-54.8, -68.3], [61.1, 7.2], [37.75, -119.59], [32.72, -117.16], [55.95, -3.19], [35.36, 138.73], [-8.5, 115.26], [42.65, 18.09], [9.93, -84.08]];
 

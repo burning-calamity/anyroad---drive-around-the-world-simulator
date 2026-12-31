@@ -2,9 +2,9 @@
 // chalets, timber frames, adobe, shop-houses over an arcade, steep thatch, porches, and a few modern ones that are at home in any suburb.
 // Same rules as kinds.js; returns the name of what it built, or nothing.
 const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => v < a ? a : v > b ? b : v, hash = n => { n = Math.sin(n * 127.1 + 311.7) * 43758.5453; return n - Math.floor(n); };
-export function local(k) {
-  const { dens, lot, r, rings, R, A, H, H0, top, gmin, gmax, bot, seed, s2, s3, s4, s5, reg, tag, poi, use, city, simple, boxy, block, tight, tall0, lat, lon, open, walls, flat, flatRoof, pitch, face, prism, round, neon, slope, inset, ringSolid, longest, lin, pick } = k; if (!R || H0 || !simple || rings.length > 1 || lot || boxy < .62 || tag || A < 26) return '';
-  if (use === 'industrial' || /hospital|school|college|place_of_worship|museum|castle|fuel|stadium|railway|town_hall|theatre/.test(poi)) return '';
+// What the builders of houses share: places along the plan, boxes on it, the side towards the street
+export function tools(k) {
+  const { r, R, gmin, gmax, seed, s3, use, boxy, open, face, prism, inset } = k;
   const s6 = hash(seed * 3137 + 7), s7 = hash(seed * 4211 + 3), L = R.a1 - R.a0, w = R.b1 - R.b0, am = (R.a0 + R.a1) / 2, bm = (R.b0 + R.b1) / 2, at = (p, s) => [p * R.ux - s * R.uz, p * R.uz + s * R.ux], low = Math.max(gmin, gmax - 1.2), home = !use || use === 'residential', trade = /retail|commercial/.test(use), square = boxy > .9 && r.length < 14, GLASS = [.05, .065, .08];
   // what is as thin as a pane, a frame or a lath lies flat on the wall: only its front is ever seen, and only that is drawn
   const box = (p, s, a, b, y0, y1, c, kind = 0, e = 1) => { if (b <= .055 || a <= .055) { const q = b <= .055 ? (s > bm ? [[p - a, s + b], [p + a, s + b]] : [[p + a, s - b], [p - a, s - b]]) : p > am ? [[p + a, s + b], [p + a, s - b]] : [[p - a, s - b], [p - a, s + b]], [[x0, z0], [x1, z1]] = q.map(v => at(...v)), n = kind ? Math.max(1, Math.round(Math.hypot(x1 - x0, z1 - z0) / 3.4)) : 1; face([[x0, y0, z0], [x1, y0, z1], [x1, y1, z1], [x0, y1, z0]], c, kind, seed, [[0, 0], [n, 0], [n, y1 - y0], [0, y1 - y0]]); return; } const [x, z] = at(p, s); prism(x, z, R.ux, R.uz, a, b, y0, y1, c, kind, seed, c, e); }, out = d => inset(r, -d) || r, inside = d => inset(r, d) || r;
@@ -13,6 +13,12 @@ export function local(k) {
   // the street side of a house in a row: the wall with nothing close before it. Gives its middle, its direction, the way out, its length
   const street = () => { let best = null; for (let i = 0; i < r.length; i += 2) { const j = (i + 2) % r.length, dx = r[j] - r[i], dz = r[j + 1] - r[i + 1], l = Math.hypot(dx, dz); if (l < 3.2) continue; const ux = dx / l, uz = dz / l, ox = uz, oz = -ux, x = (r[i] + r[j]) / 2, z = (r[i + 1] + r[j + 1]) / 2; if (open(x + ox * 2.2, z + oz * 2.2, .9) === null) continue; let room = 0; for (const d of [4, 7, 10]) if (open(x + ox * d, z + oz * d, .5) !== null) room++; else break; const v = room * 2 - Math.abs(l - 7) * .05; if (!best || v > best.v) best = { v, x, z, ux, uz, ox, oz, l }; } return best; };
   const on = f => ({ blk: (t, d, a, b, y0, y1, c, kind = 0) => b <= .055 ? face([[t + a, y0], [t - a, y0], [t - a, y1], [t + a, y1]].map(([u, h]) => [f.x + f.ux * u + f.ox * (d + b), h, f.z + f.uz * u + f.oz * (d + b)]), c, kind, seed, [[0, 0], [1, 0], [1, y1 - y0], [0, y1 - y0]]) : prism(f.x + f.ux * t + f.ox * d, f.z + f.uz * t + f.oz * d, f.ux, f.uz, a, b, y0, y1, c, kind, seed), P: (t, d, h) => [f.x + f.ux * t + f.ox * d, h, f.z + f.uz * t + f.oz * d] });
+  return { s6, s7, L, w, am, bm, at, low, home, trade, square, GLASS, box, out, inside, front, street, on };
+}
+export function local(k) {
+  const { dens, lot, r, rings, R, A, H, H0, top, gmin, gmax, bot, seed, s2, s3, s4, s5, reg, tag, poi, use, city, simple, boxy, block, tight, tall0, lat, lon, open, walls, flat, flatRoof, pitch, face, prism, round, neon, slope, inset, ringSolid, longest, lin, pick } = k; if (!R || H0 || !simple || rings.length > 1 || lot || boxy < .62 || tag || A < 26) return '';
+  if (use === 'industrial' || /hospital|school|college|place_of_worship|museum|castle|fuel|stadium|railway|town_hall|theatre/.test(poi)) return '';
+  const { s6, s7, L, w, am, bm, at, low, home, trade, square, GLASS, box, out, inside, front, street, on } = tools(k);
 
   if (reg === 'jp' && home && H < 11 && A > 38 && A < 260 && dens > 46 && s6 < (lat > 34.9 && lat < 35.1 && lon > 135.6 && lon < 135.85 ? .34 : .12)) { // a wooden townhouse: lattice below, a low upper floor with slits in the plaster, tiled eaves over the street
     const f = street(); if (f) { const { blk, P } = on(f), y1 = low + 2.75, y = y1 + 2.15, wood = lin(pick([[.24, .16, .11], [.18, .13, .10], [.32, .20, .13]], s2)), wall = lin(pick([[.80, .74, .60], [.86, .83, .76], [.60, .50, .38]], s3)), tile = lin([.24, .26, .28]), hl = f.l / 2 - .1; walls(r, bot, y, wall, 0, seed, gmin, block); walls(out(.04), gmin - .5, low + 1, wood, 32, seed); pitch(y, clamp(w * .3, 1.2, 2.8), 0, tight ? .1 : .7, tile, 11, wall);
