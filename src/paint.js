@@ -1,5 +1,7 @@
 // Paints a tile's ground: a colour image, a land-class grid (for trees, grip and dust) and a water mask.
+import { photoShift } from './aerial.js';
 import { polygons, ringArea } from './mvt.js';
+import { streams } from './fords.js';
 
 export const C = { BARE: 0, GRASS: 1, WOOD: 2, FARM: 3, SAND: 4, ROCK: 5, ICE: 6, URBAN: 7, BUILT: 8, LAKE: 9, WET: 10, SCRUB: 11, OCEAN: 12, PARK: 13, HOUSE: 14 };
 const EXT = 4096;
@@ -31,7 +33,7 @@ function roofs(g, m, big) {
   return g.createPattern(cv, 'repeat');
 }
 
-export async function paintGround({ lat = 45, holes, vt, S, far, biome, G, tex, tile, sat, get }) {
+export async function paintGround({ parks = [], lat = 45, holes, vt, S, far, biome, G, tex, tile, sat, get }) {
   const N = sat && !far ? Math.min(tex, 1024) : tex, k = N / EXT, KN = far ? 256 : 512, kk = KN / EXT, WN = far ? 512 : 1024, wk = WN / EXT;
   const cv = new OffscreenCanvas(N, N), g = cv.getContext('2d', { alpha: false });
   const cc = new OffscreenCanvas(KN, KN), q = cc.getContext('2d', { willReadFrequently: true, alpha: false });
@@ -46,12 +48,15 @@ export async function paintGround({ lat = 45, holes, vt, S, far, biome, G, tex, 
   q.fillStyle = '#000'; q.fillRect(0, 0, KN, KN); w.fillStyle = '#000'; w.fillRect(0, 0, WN, WN);
   const trace = (c, geom, s) => { c.beginPath(); for (const r of geom) { c.moveTo(r[0] * s, r[1] * s); for (let i = 2; i < r.length; i += 2) c.lineTo(r[i] * s, r[i + 1] * s); } };
   const fill = (geom, d, jitter = 0) => { trace(g, geom, k); let c = mix(d[1], bio, d[2]); if (jitter) c = c.map(v => v * (1 + jitter)); g.fillStyle = css(c); g.fill(); trace(q, geom, kk); q.fillStyle = `rgb(${d[0] * 16},0,0)`; q.fill(); };
-  for (const f of vt.landuse || []) if (f.type === 3) { const d = USE[f.props.class]; if (d && d[0] === C.URBAN) fill(f.geom, d); }
+  // where most houses are small and low there are gardens round them, not paving, unless the land is too dry for it
+  let small = 0, all = 0; if (!far) for (const f of vt.building || []) if (f.type === 3) for (const r of f.geom) { all++; if ((f.props.render_height || 5) < 9.5 && Math.abs(ringArea(r)) / sq / sq < 420) small++; }
+  const lush = Math.max(0, Math.min(1, (mean[1] - Math.max(mean[0], mean[2] * .9)) / 14 + .45)), homes = all > 12 ? Math.max(0, Math.min(1, (small / all - .55) / .2)) * lush : 0;
+  for (const f of vt.landuse || []) if (f.type === 3) { const d = USE[f.props.class]; if (d && d[0] === C.URBAN) fill(f.geom, homes > .1 && f.props.class === 'residential' ? [d[0], mix(d[1], [112, 136, 72], homes * .85), .18] : d); }
   if (far && !sat) for (const f of vt.landuse || []) if (f.type === 3 && /residential|suburb|quarter|neighbourhood|commercial|retail|industrial/.test(f.props.class)) { trace(g, f.geom, k); g.fillStyle = roofs(g, sq * k, /commercial|industrial|retail/.test(f.props.class)); g.fill('evenodd'); } // towns seen from afar or from the air
   // Closely built blocks are paved between the buildings
   let built = 0; for (const f of vt.building || []) if (f.type === 3) for (const r of f.geom) built += Math.abs(ringArea(r));
   const dense = Math.max(0, Math.min(1, (built / EXT / EXT - .07) / .12));
-  if (!far && dense > .05) for (const f of vt.building || []) if (f.type === 3) { trace(g, f.geom, k); g.lineJoin = 'round'; g.strokeStyle = g.fillStyle = `rgba(146,145,141,${Math.min(1, .45 + 1.7 * dense).toFixed(2)})`; g.lineWidth = 34 * sq * k; g.stroke(); g.fill(); trace(q, f.geom, kk); q.strokeStyle = `rgb(${C.URBAN * 16},0,0)`; q.lineWidth = 30 * sq * kk; q.stroke(); }
+  if (!far && dense > .05) for (const f of vt.building || []) if (f.type === 3) { trace(g, f.geom, k); g.lineJoin = 'round'; g.strokeStyle = g.fillStyle = `rgba(146,145,141,${(Math.min(1, .45 + 1.7 * dense) * (1 - homes * .45)).toFixed(2)})`; g.lineWidth = (34 - 29 * homes) * sq * k; g.stroke(); g.fill(); trace(q, f.geom, kk); q.strokeStyle = `rgb(${C.URBAN * 16},0,0)`; q.lineWidth = 30 * sq * kk; q.stroke(); }
   for (const f of vt.landcover || []) if (f.type === 3) {
     const d = SUB[f.props.subclass] || COVER[f.props.class]; if (!d) continue;
     if (d[0] === C.FARM || d[0] === C.GRASS) for (const p of polygons(f.geom)) { const r = h1(p[0][0] + p[0][1] * 3.1); fill(p, d, (r - .5) * (d[0] === C.FARM ? .28 : .1)); if (d[0] === C.FARM && !far) furrows(p, r); }
@@ -61,11 +66,13 @@ export async function paintGround({ lat = 45, holes, vt, S, far, biome, G, tex, 
   for (const f of vt.landuse || []) if (f.type === 3) { const d = USE[f.props.class]; if (d && d[0] !== C.URBAN) fill(f.geom, d); }
   for (const f of vt.aeroway || []) if (f.type === 3) fill(f.geom, [C.BUILT, f.props.class === 'aerodrome' ? [136, 144, 100] : [138, 138, 138], .1]);
 
-  if (sat) { // satellite photos replace the painted colours; land classes and water stay
+  let photo = null, shift = [0, 0], wb = [1, 1, 1, 0]; if (sat) { // satellite photos replace the painted colours; land classes and water stay
     const up = 2, n = 2 ** up, // sharper photos of the ground close by come from photo.js
       s = N / n, jobs = [];
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) jobs.push(get(`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${tile.z + up}/${tile.y * n + j}/${tile.x * n + i}`).then(r => r && r.blob()).then(b => b && createImageBitmap(b)).then(b => b && g.drawImage(b, i * s, j * s, s, s)).catch(() => {}));
-    await Promise.all(jobs);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) jobs.push(get(`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${tile.z + up}/${tile.y * n + j}/${tile.x * n + i}`).then(r => r && r.blob()).then(b => b && createImageBitmap(b)).then(b => { if (b) { g.drawImage(b, i * s, j * s, s, s); seen++; } }).catch(() => {}));
+    let seen = 0; const off = far ? null : photoShift(get, tile, S, vt.building || []).catch(() => [0, 0]); await Promise.all(jobs); if (!far) { shift = await off; const [a, b] = shift.map(v => -v / S * N); if (a || b) g.drawImage(cv, 0, 0, N, N, a, b, N, N); } if (seen) { // many of these photos lean to green, some do not: the greys of the place itself say by how much
+      const im = g.getImageData(0, 0, N, N), d = im.data, m = [0, 0, 0], e = [0, 0, 0]; let c = 0, q = 0; for (let i = 0; i < d.length; i += 44) { const R = d[i], G = d[i + 1], B = d[i + 2], l = R * .3 + G * .55 + B * .15, mx = Math.max(R, G, B), s = (mx - Math.min(R, G, B)) / (mx || 1); if (l > 60 && l < 205 && s < .17) { m[0] += R; m[1] += G; m[2] += B; c++; } else if (l > 12 && l < 46) { e[0] += R; e[1] += G; e[2] += B; q++; } }
+      if (c > 400) { const M = (m[0] + m[1] + m[2]) / 3, lim = v => Math.max(.945, Math.min(1.06, v)); wb = [lim(M / m[0] * 1.008), lim(M / m[1]), lim(M / m[2] * .985), q > 200 ? Math.max(0, Math.min(6, (e[1] - (e[0] + e[2]) / 2) / q * .7)) : 0]; } for (let i = 0; i < d.length; i += 4) { const l = d[i] * .3 + d[i + 1] * .55 + d[i + 2] * .15; d[i] *= wb[0]; d[i + 1] = d[i + 1] * wb[1] - (l < 90 ? (90 - l) / 90 * wb[3] : 0); d[i + 2] *= wb[2]; } g.putImageData(im, 0, 0); if (!far && seen === n * n) photo = { d, n: N }; }
   }
   const line = (c, geom, s, width, col) => { trace(c, geom, s); c.strokeStyle = col; c.lineWidth = width * sq * s; c.stroke(); };
   for (const c of [g, q, w]) c.lineJoin = c.lineCap = 'round';
@@ -75,7 +82,8 @@ export async function paintGround({ lat = 45, holes, vt, S, far, biome, G, tex, 
     trace(q, f.geom, kk); q.fillStyle = `rgb(${(f.props.class === 'ocean' ? C.OCEAN : C.LAKE) * 16},0,0)`; q.fill();
     trace(w, f.geom, wk); w.fillStyle = '#fff'; w.fill();
   }
-  for (const f of vt.waterway || []) if (f.type === 2 && f.props.brunnel !== 'tunnel') { const wd = f.props.class === 'river' ? 7 : f.props.class === 'canal' ? 6 : 1.6; if (far && wd < 5) continue; if (wd > 5) line(w, f.geom, wk, wd, '#fff'); if (!sat) line(g, f.geom, k, wd, wd > 5 ? '#3f6f86' : 'rgba(92,122,128,.7)'); if (wd > 5) line(q, f.geom, kk, wd, `rgb(${C.LAKE * 16},0,0)`); }
+  for (const f of vt.waterway || []) if (f.type === 2 && f.props.brunnel !== 'tunnel' && !/^(river|canal)$/.test(f.props.class) && !far && !sat) line(g, f.geom, k, 1.6, 'rgba(92,122,128,.7)');
+  for (const { g: r, w: wd } of streams(vt, S / 4096)) { if (far) line(w, [r], wk, wd, '#fff'); if (!sat) line(g, [r], k, wd, '#3f6f86'); line(q, [r], kk, wd + 1, `rgb(${(far ? C.LAKE : C.BUILT) * 16},0,0)`); } // close by they get a channel of their own: brooks.js
 
   if (far) { // distant roads are only paint
     for (const f of vt.transportation || []) if (f.type === 2 && !sat && /motorway|trunk|primary|secondary/.test(f.props.class) && f.props.brunnel !== 'tunnel') line(g, f.geom, k, f.props.class === 'motorway' ? 22 : 13, 'rgba(112,110,108,.8)');
@@ -84,8 +92,9 @@ export async function paintGround({ lat = 45, holes, vt, S, far, biome, G, tex, 
     for (const l of G.near) if (l.br === 0 && !l.tram) {
       const pts = []; for (const i of l.n) pts.push(G.nx[i] * sq, G.nz[i] * sq);
       if (!sat) line(g, [pts], k, l.hw * 2 + 3, l.kind === 3 ? '#9a8a6a' : 'rgba(122,120,114,.75)');
-      line(q, [pts], kk, l.hw * 2 + 6, `rgb(${C.BUILT * 16},0,0)`); line(w, [pts], wk, l.hw * 2 + 5, '#000');
+      line(q, [pts], kk, l.hw * 2 + 6, `rgb(${C.BUILT * 16},0,0)`); w.lineCap = 'butt'; line(w, [pts], wk, l.hw * 2 + 5, '#000'); w.lineCap = 'round'; // up to where its bridge begins, not a step further
     }
+    for (const p of parks) { if (!sat) { trace(g, p.geom, k); g.fillStyle = 'rgba(104,103,100,.9)'; g.fill(); } trace(q, p.geom, kk); q.fillStyle = `rgb(${C.BUILT * 16},0,0)`; q.fill(); }
     for (const f of vt.building || []) if (f.type === 3) { if (!sat) { trace(g, f.geom, k); g.fillStyle = 'rgba(96,92,84,.55)'; g.fill(); } trace(q, f.geom, kk); q.fillStyle = q.strokeStyle = `rgb(${C.HOUSE * 16},0,0)`; q.lineWidth = 2; q.fill(); q.stroke(); }
   }
   const cd = q.getImageData(0, 0, KN, KN).data, cls = new Uint8Array(KN * KN);
@@ -96,5 +105,5 @@ export async function paintGround({ lat = 45, holes, vt, S, far, biome, G, tex, 
   const wd = w.getImageData(0, 0, WN, WN).data, water = new Uint8Array(WN * WN);
   for (let i = 0; i < water.length; i++) water[i] = 128 + wd[i * 4] / 2; // half way up is land, below that is a hole
   if (holes?.length) { w.fillStyle = '#000'; w.fillRect(0, 0, WN, WN); for (const [x0, z0, x1, z1, hw] of holes) { w.lineCap = 'butt'; w.strokeStyle = '#fff'; w.lineWidth = hw * 2 * sq * wk; w.beginPath(); w.moveTo(x0 * sq * wk, z0 * sq * wk); w.lineTo(x1 * sq * wk, z1 * sq * wk); w.stroke(); } const m = w.getImageData(0, 0, WN, WN).data; for (let i = 0; i < water.length; i++) if (m[i * 4] > 127) water[i] = 0; }
-  return { bitmap: cv.transferToImageBitmap(), cls, clsN: KN, water, waterN: WN };
+  return { wb, shift, photo, bitmap: cv.transferToImageBitmap(), cls, clsN: KN, water, waterN: WN };
 }

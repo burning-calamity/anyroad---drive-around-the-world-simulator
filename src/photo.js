@@ -3,7 +3,7 @@
 // round on itself, so only the strip you are driving into ever has to be fetched.
 import * as THREE from 'three';
 export const CELLS = 10; const Z = 18, N = CELLS, PX = 256, wrap = (v, n) => ((v % n) + n) % n;
-export const photo = { uPh: { value: null }, uPv: { value: null }, uPg: { value: new THREE.Vector4(0, 0, 1, 0) }, uPc: { value: new THREE.Vector3(0, 0, 1) } }; // photo, what is loaded, world to tiles (offset, scale, on), centre and reach
+export const photo = { uPh: { value: null }, uPv: { value: null }, uPg: { value: new THREE.Vector4(0, 0, 1, 0) }, uPc: { value: new THREE.Vector3(0, 0, 1) }, uPw: { value: new THREE.Vector4(1, 1, 1, 0) } }; // and the colour cast to take out // photo, what is loaded, world to tiles (offset, scale, on), centre and reach
 
 export class Photo {
   constructor(renderer, world) {
@@ -11,7 +11,7 @@ export class Photo {
     this.val = new Uint8Array(N * N); const v = new THREE.DataTexture(this.val, N, N, THREE.RedFormat); v.unpackAlignment = 1; v.needsUpdate = true; photo.uPv.value = v; const blank = new THREE.DataTexture(new Uint8Array(4), 1, 1); blank.needsUpdate = true; photo.uPh.value = blank;
   }
   make() { const t = this.t = new THREE.DataTexture(new Uint8Array(N * N * PX * PX * 4), N * PX, N * PX); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; this.r.initTexture(t); photo.uPh.value = t; }
-  reset() { this.gen++; for (const c of this.cells) { c.key = ''; c.v = c.to = 0; } this.val.fill(0); photo.uPv.value.needsUpdate = true; this.ready = []; }
+  reset() { this.gen++; this.sh = null; for (const c of this.cells) { c.key = ''; c.v = c.to = 0; } this.val.fill(0); photo.uPv.value.needsUpdate = true; this.ready = []; }
   async fetch(z, x, y) { try { const r = await fetch(`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}?blankTile=false`); return r.ok ? r.blob() : null; } catch { return null; } } // where no photo exists the server's refusal looks like a network error
   async load(c, x, y, key, gen) {
     this.busy++; try {
@@ -22,7 +22,8 @@ export class Photo {
   }
   update(x, z, speed, high, dt) {
     const w = this.w, on = w.sat && w.M && high < 160; photo.uPg.value.w = on ? 1 : 0; if (!on) { if (this.on) this.reset(); this.on = false; return; } if (!this.t) this.make(); this.on = true;
-    const n = 2 ** Z, k = n / w.M, gx = w.ox * n, gz = w.oy * n, cx = gx + x * k, cz = gz + z * k; photo.uPg.value.set(wrap(gx, N), wrap(gz, N), k, 1); photo.uPc.value.set(x, z, 1 / k);
+    const n = 2 ** Z, k = n / w.M, gx = w.ox * n, gz = w.oy * n, cx = gx + x * k, cz = gz + z * k; { const s = w.tileAt?.(x, z)?.shift || this.sh || [0, 0], q = this.sh ||= [...s], f = Math.min(1, dt * .8); q[0] += (s[0] - q[0]) * f; q[1] += (s[1] - q[1]) * f; const b = w.tileAt?.(x, z)?.wb; if (b) { const u = photo.uPw.value; u.x += (b[0] ** 2.2 - u.x) * f; u.y += (b[1] ** 2.2 - u.y) * f; u.z += (b[2] ** 2.2 - u.z) * f; u.w += (b[3] * .0018 - u.w) * f; } } // how far the photo lies off the map here
+    photo.uPg.value.set(wrap(gx + this.sh[0] * k, N), wrap(gz + this.sh[1] * k, N), k, 1); photo.uPc.value.set(x, z, 1 / k);
     // the wanted window, nearest first; when going fast only what lies close
     const bx = Math.round(cx) - N / 2, bz = Math.round(cz) - N / 2, now = performance.now(); let want = null, wd = speed > 60 ? 2.6 : 5;
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const tx = bx + i, tz = bz + j, c = this.cells[wrap(tz, N) * N + wrap(tx, N)], key = tx + '/' + tz; if (c.key !== key) { if (c.key) { c.key = ''; c.v = c.to = 0; } const d = Math.hypot(tx + .5 - cx, tz + .5 - cz); if (d < wd && !(c.retry > now)) { wd = d; want = [c, tx, tz, key]; } } }

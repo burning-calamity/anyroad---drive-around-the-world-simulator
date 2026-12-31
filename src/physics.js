@@ -15,14 +15,31 @@ export const SPECS = {
   hyper: { name: 'Tempest 1700', note: 'Hypercar. 490 km/h flat out, 620 on boost', mass: 1290, power: 1270e3, force: 20500, mu: 1.72, off: .45, k: 104000, c: 8600, rest: .28, travel: .21, down: 1.15, radius: .355, track: .79, base: 1.4, com: .40, front: .38, drag: .345, brake: 1.4, L: 2.36, W: .99, H: 1.09, tyre: .135 },
   truck: { name: 'Atlas 4x4', note: 'Long suspension, climbs nearly anything', mass: 1950, power: 250e3, force: 19500, mu: 1.05, off: .98, k: 58000, c: 6400, rest: .46, travel: .38, radius: .43, track: .84, base: 1.42, com: .62, front: .5, drag: .62, brake: .95, L: 2.25, W: .97, H: 1.9 },
 };
+// Ways a car can handle. grip, loose: on the road and off it; front, rear: share of the sideways grip; help: how firmly the car is kept
+// turning as the wheels point; side: how quickly a sideways slide is killed; tc: most of the grip the engine may use; abs: most the brakes
+// may; turn, lock: how far the wheels can be turned at speed; counter: steering into a slide by itself; peak: slip angle where the tyre
+// grips best; fall: grip left beyond it; yaw: how soon a spin dies down; glide: scraping along a wall without being caught by it
+export const HANDLING = {
+  easy: { grip: 1.22, loose: 1.22, front: 1, rear: 1, help: 7, side: 2.4, tc: .72, abs: 1, turn: 12.4, lock: .012, top: .56, counter: .35, peak: .105, fall: .8, yaw: .9, glide: 1 },
+  real: { grip: 1.12, loose: 1.02, front: 1, rear: 1.1, help: 3.4, side: 1.15, tc: .8, abs: .86, turn: 11.6, lock: .018, top: .56, counter: .4, peak: .1, fall: .9, yaw: 1.5, glide: .4 },
+  sport: { grip: 1.2, loose: .98, front: 1.03, rear: 1.05, help: 1.5, side: .5, tc: .92, abs: .92, turn: 13, lock: .035, top: .58, counter: .5, peak: .095, fall: .88, yaw: 1.3, glide: .3 },
+  rally: { grip: 1.02, loose: 1.45, front: 1.04, rear: .98, help: 1.7, side: .5, tc: .95, abs: .9, turn: 13, lock: .06, top: .6, counter: .6, peak: .14, fall: .94, yaw: 1.4, glide: .5 },
+  drift: { grip: 1.08, loose: 1, front: 1.12, rear: .74, help: 0, side: 0, tc: 1.3, abs: .9, turn: 13, lock: .14, top: .62, counter: .86, peak: .12, fall: .97, yaw: 2.3, glide: .3 },
+  ice: { grip: 1, loose: 1, front: 1, rear: 1, help: 0, side: 0, tc: 9, abs: 1, turn: 13, lock: .075, top: .58, counter: .55, peak: .105, fall: .8, yaw: .9, glide: 0 },
+};
+// With the car driving itself the same tyres are in steadier hands: it never asks for more than they give
+const STEADY = { help: 7, side: 2.6, tc: .7, abs: .9, rear: 1.08, counter: .3, turn: 12.4, lock: .012, yaw: 1.6, fall: .92, peak: .1, glide: 1 };
 const G = 9.81, v1 = new Vector3(), v2 = new Vector3(), v3 = new Vector3(), up = new Vector3(), fwd = new Vector3(), n = new Vector3(), wf = new Vector3(), ws = new Vector3(), P = new Vector3(), F = new Vector3(), T = new Vector3(), r = new Vector3(), f = new Vector3(), q1 = new Quaternion(), LEFT = new Vector3();
-const curve = x => { const a = Math.abs(x), y = a < 1 ? a * (1.5 - .5 * a * a) : Math.max(.8, 1 - .05 * (a - 1)); return x < 0 ? -y : y; };
+const curve = (x, fall) => { const a = Math.abs(x), y = a < 1 ? a * (1.5 - .5 * a * a) : Math.max(fall, 1 - .05 * (a - 1)); return x < 0 ? -y : y; };
 
 export class CarBody {
   constructor(spec) {
-    this.pos = new Vector3(); this.vel = new Vector3(); this.ang = new Vector3(); this.quat = new Quaternion(); this.steer = 0; this.chute = false; this.boost = 1; this.easy = true; this.goal = null;
+    this.pos = new Vector3(); this.vel = new Vector3(); this.ang = new Vector3(); this.quat = new Quaternion(); this.steer = 0; this.chute = false; this.boost = 1; this.goal = null; this.handle('easy');
     this.wheels = [0, 1, 2, 3].map(i => ({ x: i & 1 ? -1 : 1, z: i < 2 ? 1 : -1, comp: 0, contact: false, slip: 0, spin: 0, g: { h: 0 }, pt: new Vector3() })); this.setSpec(spec);
   }
+  // mode: a name from HANDLING; aid: the car is driving itself
+  handle(mode, aid = false) { this.mode = HANDLING[mode] ? mode : 'easy'; this.aid = aid; this.H = aid ? { ...HANDLING[this.mode], ...STEADY } : HANDLING[this.mode]; }
+  get easy() { return this.mode === 'easy'; }
   setSpec(s) { this.s = s; const m = s.mass; this.I = new Vector3(m / 12 * (s.H ** 2 + (2 * s.L) ** 2), m / 12 * ((2 * s.W) ** 2 + (2 * s.L) ** 2) * 1.05, m / 12 * ((2 * s.W) ** 2 + s.H ** 2) * 1.7); }
   place(x, y, z, heading) { this.pos.set(x, y + this.s.com + .1, z); this.vel.set(0, 0, 0); this.ang.set(0, 0, 0); this.quat.setFromAxisAngle(v1.set(0, 1, 0), heading); this.wet = 0; this.over = 0; this.parked = true; }
   get speed() { return this.vel.length(); }
@@ -38,7 +55,7 @@ export class CarBody {
     up.set(0, 1, 0).applyQuaternion(this.quat); this.over = up.y < .25 && this.speed < 4 ? (this.over || 0) + dt : 0;
   }
   step(dt, inp, world) {
-    const s = this.s, m = s.mass, ez = this.easy; F.set(0, -m * G, 0); T.set(0, 0, 0);
+    const s = this.s, m = s.mass, ho = this.H; F.set(0, -m * G, 0); T.set(0, 0, 0);
     up.set(0, 1, 0).applyQuaternion(this.quat); fwd.set(0, 0, 1).applyQuaternion(this.quat);
     const vf = this.vel.dot(fwd), sp = this.vel.length(), left0 = LEFT.set(1, 0, 0).applyQuaternion(this.quat), vs = this.vel.dot(left0);
     this.vf = vf;
@@ -53,8 +70,8 @@ export class CarBody {
       T.addScaledVector(v2.copy(up).cross(v3.set(0, 1, 0)), m * 7);
     }
     // steering: lock shrinks with speed, plus automatic counter-steer in a slide
-    const slide = sp > 4 && vf > 2 ? Math.atan2(vs, vf) : 0, lim = ez ? Math.min(.56, Math.atan(2 * s.base * 12.4 / Math.max(1, vf * vf)) + .012) : Math.min(.58, Math.atan(2 * s.base * 13 / Math.max(1, vf * vf)) + .075);
-    const target = inp.wheel != null ? clamp(inp.wheel, -.6, .6) : clamp(inp.steer * lim + clamp(slide, -.5, .5) * (ez ? .35 : .55), -.62, .62); this.steer += clamp(target - this.steer, -dt * 3.4, dt * 3.4);
+    const slide = sp > 4 && vf > 2 ? Math.atan2(vs, vf) : 0, lim = Math.min(ho.top, Math.atan(2 * s.base * ho.turn / Math.max(1, vf * vf)) + ho.lock);
+    const target = inp.wheel != null ? clamp(inp.wheel, -.6, .6) : clamp(inp.steer * lim + clamp(slide, -.6, .6) * ho.counter, -.62, .62); this.steer += clamp(target - this.steer, -dt * 3.4, dt * 3.4);
     // pedals: brake becomes reverse once stopped
     let drive = inp.throttle, brake = inp.brake; if (inp.brake > 0 && vf < 1.2 && inp.throttle < .1) { drive = vf > -11 ? -.55 * inp.brake : 0; brake = 0; } if (inp.throttle > 0 && vf < -1.2) { brake = inp.throttle; drive = 0; }
     const boost = inp.boost && this.boost > 0 && drive > 0; this.boosting = boost;
@@ -75,14 +92,14 @@ export class CarBody {
       this.addForce(f.copy(n).multiplyScalar(N), w.pt);
       // tyre
       const a = front ? this.steer : 0; wf.set(Math.sin(a), 0, Math.cos(a)).applyQuaternion(this.quat); wf.addScaledVector(n, -wf.dot(n)).normalize(); ws.copy(n).cross(wf);
-      const lv = v2.dot(wf), sv = v2.dot(ws), surf = (g.water ? .3 : g.road ? (g.kind === 3 ? lerp(s.off, s.mu, .35) : s.mu) : g.cls === 6 ? .35 : g.cls === 4 ? s.off * .8 : s.off) * (ez && !g.water ? 1.22 : 1) * (1 - .16 * (this.slick || 0));
-      let grip = surf * Math.min(N, m * G * .8), latGrip = grip; const hb = inp.hand && !front;
-      let fx = eng * (front ? s.front : 1 - s.front) / 2; if (ez) fx = clamp(fx, -.72 * grip, .72 * grip); const hold = m / 4 / dt * .25;
-      if (brake > 0) fx -= Math.sign(lv) * Math.min(brake * s.brake * grip * (front ? 1 : .75), Math.abs(lv) * hold);
+      const lv = v2.dot(wf), sv = v2.dot(ws), surf = (g.water ? .3 : g.road ? (g.kind === 3 ? lerp(s.off, s.mu, .35) : s.mu) : g.cls === 6 ? .35 : g.cls === 4 ? s.off * .8 : s.off) * (g.water ? 1 : g.road ? ho.grip : ho.loose) * (1 - .16 * (this.slick || 0));
+      let grip = surf * Math.min(N, m * G * .8), latGrip = grip * (front ? ho.front : ho.rear); const hb = inp.hand && !front;
+      let fx = eng * (front ? s.front : 1 - s.front) / 2; fx = clamp(fx, -ho.tc * grip, ho.tc * grip); const hold = m / 4 / dt * .25;
+      if (brake > 0) fx -= Math.sign(lv) * Math.min(Math.min(brake * s.brake, ho.abs * Math.max(1, s.brake)) * grip * (front ? 1 : .75), Math.abs(lv) * hold);
       if (hb) { fx = -Math.sign(lv) * Math.min(grip * .55, Math.abs(lv) * hold); latGrip *= .6; }
       else if (idle) fx -= Math.sign(lv) * Math.min((sp < 1.5 || this.parked ? .8 : .035) * grip, Math.abs(lv) * hold);
       const over = Math.abs(fx) / (grip + 1); fx = clamp(fx, -grip, grip);
-      const al = Math.atan2(sv, Math.max(Math.abs(lv), 2.4)), x = al / (g.road ? .105 : .16); let fy = -latGrip * curve(x) * Math.sqrt(Math.max(.2, 1 - (fx / (grip + 1)) ** 2 * .85));
+      const al = Math.atan2(sv, Math.max(Math.abs(lv), 2.4)), x = al / (g.road ? ho.peak : ho.peak * 1.52); let fy = -latGrip * curve(x, ho.fall) * Math.sqrt(Math.max(.2, 1 - (fx / (grip + 1)) ** 2 * .85));
       fy = clamp(fy, -Math.abs(sv) * hold * 1.6, Math.abs(sv) * hold * 1.6);
       w.slip = Math.max(sp > 4 ? Math.max(0, Math.abs(x) - 1.15) * Math.min(1, sp / 12) : 0, over > 1.12 && sp < 40 ? over - 1.1 : 0, hb && sp > 3 ? .8 : 0);
       f.copy(wf).multiplyScalar(fx).addScaledVector(ws, fy); F.add(f);
@@ -92,10 +109,10 @@ export class CarBody {
       const target = hb ? 0 : lv + (over > 1.1 && drive ? Math.sign(eng) * 9 * Math.min(1, over - 1) : 0); w.spin = target / s.radius;
     }
     this.grounded = grounded;
-    if (ez && grounded > 2 && !this.chute) { // stability help: turn as fast as the wheels point, no faster, and do not slide sideways
-      const hb = inp.hand, want = clamp(vf * Math.tan(this.steer) / (2 * s.base), -13.5 / Math.max(3, Math.abs(vf)), 13.5 / Math.max(3, Math.abs(vf))), k = hb ? 1.2 : 7 * Math.min(1, sp / 5); T.addScaledVector(up, (want - this.ang.dot(up)) * this.I.y * k);
-      if (!hb && sp > 3) F.addScaledVector(left0, -vs * m * 2.4);
-    } else if (ez && !grounded && !this.chute) T.addScaledVector(v2.copy(up).cross(v3.set(0, 1, 0)), m * 3);
+    if (ho.help && grounded > 2 && !this.chute) { // stability help: turn as fast as the wheels point, no faster, and do not slide sideways
+      const hb = inp.hand, want = clamp(vf * Math.tan(this.steer) / (2 * s.base), -13.5 / Math.max(3, Math.abs(vf)), 13.5 / Math.max(3, Math.abs(vf))), k = hb ? Math.min(1.2, ho.help) : ho.help * Math.min(1, sp / 5); T.addScaledVector(up, (want - this.ang.dot(up)) * this.I.y * k);
+      if (!hb && sp > 3) F.addScaledVector(left0, -vs * m * ho.side);
+    } else if (this.easy && !grounded && !this.chute) T.addScaledVector(v2.copy(up).cross(v3.set(0, 1, 0)), m * 3);
     if (!grounded && !this.chute) { // gentle air control and self-righting
       T.addScaledVector(v2.copy(up).cross(v3.set(0, 1, 0)), m * 1.1); T.addScaledVector(up, inp.steer * m * .5);
       for (const w of this.wheels) w.spin += (inp.throttle * 60 - w.spin * .2) * dt;
@@ -112,7 +129,7 @@ export class CarBody {
     }
     this.vel.addScaledVector(F, dt / m);
     q1.copy(this.quat).conjugate(); T.applyQuaternion(q1); v2.copy(this.ang).applyQuaternion(q1); v2.x += T.x / this.I.x * dt; v2.y += T.y / this.I.y * dt; v2.z += T.z / this.I.z * dt;
-    const yd = inp.hand ? .15 : grounded ? .9 : .3; v2.x *= 1 - .6 * dt; v2.z *= 1 - .6 * dt; v2.y *= 1 - yd * dt; this.ang.copy(v2.applyQuaternion(this.quat)); if (this.ang.lengthSq() > 64) this.ang.setLength(8);
+    const yd = inp.hand ? .15 : grounded ? ho.yaw : .3; v2.x *= 1 - .6 * dt; v2.z *= 1 - .6 * dt; v2.y *= 1 - yd * dt; this.ang.copy(v2.applyQuaternion(this.quat)); if (this.ang.lengthSq() > 64) this.ang.setLength(8);
     this.pos.addScaledVector(this.vel, dt); const w = this.ang, q = this.quat; q1.set(w.x * dt / 2, w.y * dt / 2, w.z * dt / 2, 0).multiply(q); q.set(q.x + q1.x, q.y + q1.y, q.z + q1.z, q.w + q1.w).normalize();
     this.solids(world);
   }
@@ -124,7 +141,7 @@ export class CarBody {
       const push = (nx, nz, pen, e) => {
         this.pos.x += nx * pen; this.pos.z += nz * pen; cx += nx * pen; cz += nz * pen; const rx = cx + t.X - nx * R - this.pos.x, rz = cz + t.Zz - nz * R - this.pos.z;
         const vx = this.vel.x + this.ang.y * rz, vz = this.vel.z - this.ang.y * rx, vn = vx * nx + vz * nz; if (vn >= 0) return;
-        const rn = rz * nx - rx * nz, j = -(1 + e) * vn / (1 / s.mass + rn * rn / this.I.y); const tx = -nz, tz = nx, vt = vx * tx + vz * tz, jt = clamp(-vt * s.mass * (this.easy ? .06 : .2), -j * .3, j * .3); if (this.easy && Math.abs(vt) > Math.abs(vn) * 1.2) { const y = Math.atan2(tx * Math.sign(vt), tz * Math.sign(vt)), e = Math.atan2(Math.sin(y - Math.atan2(fwd.x, fwd.z)), Math.cos(y - Math.atan2(fwd.x, fwd.z))); this.ang.y += clamp(e, -.6, .6) * Math.min(1, -vn * .5); }
+        const rn = rz * nx - rx * nz, j = -(1 + e) * vn / (1 / s.mass + rn * rn / this.I.y); const tx = -nz, tz = nx, vt = vx * tx + vz * tz, jt = clamp(-vt * s.mass * lerp(.2, .06, this.H.glide), -j * .3, j * .3); if (this.H.glide > .3 && Math.abs(vt) > Math.abs(vn) * 1.2) { const y = Math.atan2(tx * Math.sign(vt), tz * Math.sign(vt)), e = Math.atan2(Math.sin(y - Math.atan2(fwd.x, fwd.z)), Math.cos(y - Math.atan2(fwd.x, fwd.z))); this.ang.y += clamp(e, -.6, .6) * Math.min(1, -vn * .5) * this.H.glide; }
         this.impulse(nx * j + tx * jt, 0, nz * j + tz * jt, rx, 0, rz); this.hit = Math.max(this.hit, -vn);
       };
       let [a, b] = world.nearCells(t, t.wallGrid, cx, cz); const W = t.walls;

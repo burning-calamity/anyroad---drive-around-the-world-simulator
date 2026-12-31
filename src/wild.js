@@ -53,7 +53,7 @@ function plan(A, R, car, yaw, sp, world) {
   for (const c of world.cars) if (Math.abs(c.x - px) < 330 && Math.abs(c.z - pz) < 330) add(c.x, c.z, c.h, c.loose ? 0 : c.v, c.yaw, c.L || 2.2, c.W || .9, 0, 0);
   for (const [x, z, y] of world.cross) add(x, z, y, 0, yaw, .5, .5, 1.1, 0); for (const [x, z, y] of world.haz) { const c = S.find(c => Math.hypot(c.x - x, c.z - z) < ds + 3 && Math.abs(c.h - y) < 3); if (c) add(x, z, y, 0, yaw, 4, 60, 0, 1); }
 
-  let lMin = l0, lMax = l0; for (const q of span) for (const [a, b] of q) { lMin = Math.min(lMin, a); lMax = Math.max(lMax, b); } const I = Math.ceil(-Math.min(0, lMin) / CELL) + 1, M = I + Math.ceil(Math.max(0, lMax) / CELL) + 2, i0 = clamp(Math.round(l0 / CELL) + I, 0, M - 1), aMax = Math.min(7, s.force / s.mass * .85), side = A.l.left ? -1 : 1, wheel = car.easy ? 1 : .8; let best = null;
+  let lMin = l0, lMax = l0; for (const q of span) for (const [a, b] of q) { lMin = Math.min(lMin, a); lMax = Math.max(lMax, b); } const I = Math.ceil(-Math.min(0, lMin) / CELL) + 1, M = I + Math.ceil(Math.max(0, lMax) / CELL) + 2, i0 = clamp(Math.round(l0 / CELL) + I, 0, M - 1), aMax = Math.min(7, s.force / s.mass * .85), side = A.l.left ? -1 : 1, wheel = car.easy || car.aid ? 1 : .8; let best = null;
   const shut = []; if (R.jam > .8) for (let k = 0; k < Math.min(n, 14); k++) { const c = S[k], set = shut[k] = new Set(); for (let i = 0; i < M; i++) { const l = (i - I) * CELL; if (Math.abs(l) > c.hw - W - .3 && walled(A.w, c.x - c.dz * l, c.z + c.dx * l, c.h, W + .25)) set.add(i); } }
   for (const acc of sp < 4 ? CREEP : soft ? EASY : TRY) {
     let v = sp, t = 0; const cost = [new Float64Array(M).fill(Infinity)], from = [null], bars = [[]], T = [0]; cost[0][i0] = 0; let k = 1, ok = true;

@@ -19,7 +19,7 @@
   <div id="sign"><b id="ref"></b><div><strong id="road">Off road</strong><span id="place"></span></div></div>
   <div id="modes"><button data-act="car"><kbd>1</kbd>Car</button><button data-act="train"><kbd>2</kbd>Train</button><button data-act="plane"><kbd>3</kbd>Plane</button></div>
   <div id="keys">
-    <button data-act="map"><kbd>M</kbd>Map</button><button data-act="auto" id="kAuto"><kbd>G</kbd><span id="autoLabel">Autodrive</span></button><button data-act="extreme" data-only="car" id="kWild"><kbd>X</kbd><span id="wildLabel">Extreme</span></button><button data-act="land" data-only="plane"><kbd>L</kbd>Land for me</button><button data-act="skip" id="kSkip" hidden><kbd>J</kbd>Skip ahead</button><button data-act="sprint" data-only="car"><kbd>T</kbd><span id="sprintLabel">Sprint</span></button><button data-act="reset"><kbd>R</kbd><span id="resetLabel">Back to road</span></button><button data-act="cam"><kbd>C</kbd>Camera</button><button data-act="time"><kbd>N</kbd>Time</button><button data-act="rec"><kbd>V</kbd><span id="recLabel">Record</span></button><button data-act="pause"><kbd>Esc</kbd>Options</button>
+    <button data-act="map"><kbd>M</kbd>Map</button><button data-act="auto" id="kAuto"><kbd>G</kbd><span id="autoLabel">Autodrive</span></button><button data-act="extreme" data-only="car" id="kWild"><kbd>X</kbd><span id="wildLabel">Extreme</span></button><button data-act="land" data-only="plane"><kbd>L</kbd>Land for me</button><button data-act="skip" id="kSkip" hidden><kbd>J</kbd>Skip ahead</button><button data-act="sprint" data-only="car"><kbd>T</kbd><span id="sprintLabel">Sprint</span></button><button data-act="left" data-only="train"><kbd>A</kbd>Track left</button><button data-act="right" data-only="train"><kbd>D</kbd>Track right</button><button data-act="reset"><kbd>R</kbd><span id="resetLabel">Back to road</span></button><button data-act="cam"><kbd>C</kbd>Camera</button><button data-act="time"><kbd>N</kbd>Time</button><button data-act="rec"><kbd>V</kbd><span id="recLabel">Record</span></button><button data-act="pause"><kbd>Esc</kbd>Options</button>
   </div>
   <div id="race" hidden><div id="arrow"><svg viewBox="0 0 40 40"><path d="M20 3 35 34 20 27 5 34z"/></svg></div><div><strong id="rtime">0.0</strong><span id="rinfo"></span></div></div>
   <div id="auto" hidden><b>A</b><div><strong id="aTurn"></strong><span id="aInfo"></span></div></div>
@@ -30,7 +30,7 @@
   <table id="times" hidden><caption></caption><tbody></tbody></table>
   <div id="rec" hidden></div>
   <div id="toast" role="status"></div>
-  <div id="credit">Map data © OpenStreetMap contributors, OpenMapTiles, OpenFreeMap. Elevation: Terrain Tiles on AWS. Routes: OSRM, FOSSGIS. <span id="satCredit" hidden>Imagery © Esri, Maxar, Earthstar Geographics.</span></div>
+  <div id="credit">Map data © OpenStreetMap contributors, OpenMapTiles, OpenFreeMap. Elevation: Terrain Tiles on AWS. Japan: heights and buildings made from GSI Tiles (Geospatial Information Authority of Japan). Routes: OSRM, FOSSGIS. <span id="modCredit" hidden>3D buildings: Project PLATEAU (MLIT, Japan), swisstopo, 3DBAG by tudelft3d and 3DGI.</span> <span id="satCredit" hidden>Imagery © Esri, Maxar, Earthstar Geographics.</span></div>
 </div>
 <div id="touch" aria-hidden="true"><div><button data-k="left" aria-label="Steer left">◀</button><button data-k="right" aria-label="Steer right">▶</button></div><div><button data-k="up" data-only="plane">Up</button><button data-k="down" data-only="plane">Down</button><button data-k="hand">Drift</button><button data-k="brake">Brake</button><button data-k="gas">Go</button></div></div>
 
@@ -45,6 +45,8 @@
     <ul id="results" hidden></ul>
     <div id="picked"><div><strong id="pName">Pick a spot on the globe</strong><span id="pSub">Click the map, search, or choose a road below</span></div><button id="go" disabled>Drive here</button><div id="ends"><button id="setA" type="button" disabled>Start from here</button><button id="setB" type="button" disabled>Drive me here</button></div></div>
     <label id="start">Start <select id="oF"><option value="runway">On the nearest runway</option><option value="air">In the air, over the pin</option></select></label>
+    <h2 id="hRail">Autopilot from station to station</h2>
+    <div id="rail"><p id="railHint"></p><label id="railHereBox" hidden><input id="railHere" type="checkbox" checked> Start from your train, where it is now</label><ol id="stops"></ol><div id="railNear" aria-label="Stations near the place you picked"></div><label><input id="railAll" type="checkbox"> Also stop at the stations in between</label><div id="railGo"><span id="railInfo" role="status"></span><button id="railClear" type="button" hidden>Clear</button><button id="goRail" type="button" disabled>Start the journey</button></div></div>
     <h2 id="hTrip">Autodrive from A to B</h2>
     <div id="trip"><div class="end"><b>A</b><span id="aName">Pick a place, then “Start from here”</span></div><div class="end"><b>B</b><span id="bName">Pick a place, then “Drive me here”</span></div><div id="tripGo"><span id="tripInfo"></span><button id="goAuto" type="button" disabled>Start autodrive</button></div></div>
     <h2 id="hSpots">Roads worth the trip</h2>
@@ -62,12 +64,16 @@
     <label>Ground <select id="oSat"><option value="0">Drawn</option><option value="1">Satellite photos</option></select></label>
     <label>Detail <select id="oQ"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option></select></label>
     <label>Frame times <select id="oM"><option value="0">Hidden</option><option value="1">Shown (F)</option></select></label>
-    <label>Weather <select id="oW"><option value="fair">Fair</option><option value="cloudy">Overcast</option><option value="rain">Rain</option><option value="fog">Fog</option></select></label>
+    <label>Weather <select id="oW"><option value="auto">Changes by itself</option><optgroup label="Dry"><option value="clear">Clear sky</option><option value="fair">Fair, a few clouds</option><option value="cloudy">Cloudy</option><option value="overcast">Overcast</option><option value="hazy">Hazy</option><option value="fog">Fog</option><option value="dust">Sandstorm</option></optgroup><optgroup label="Rain"><option value="drizzle">Drizzle</option><option value="rain">Rain</option><option value="heavy">Heavy rain</option><option value="storm">Thunderstorm</option></optgroup><optgroup label="Snow"><option value="snow">Snowfall</option><option value="blizzard">Blizzard</option><option value="winter">Sunny, snow on the ground</option></optgroup></select></label>
+    <label>Wind <select id="oWi"><option value="auto">As the weather brings it</option><option value="calm">Calm</option><option value="breeze">Breeze</option><option value="windy">Windy</option><option value="gale">Gale</option></select></label>
+    <label>Clouds move <select id="oC"><option value="0.35">Slowly</option><option value="1">Naturally</option><option value="4">Fast</option><option value="18">Like a time-lapse film</option></select></label>
     <label>Speed <select id="oU"><option value="kmh">km/h</option><option value="mph">mph</option></select></label>
-    <label>Handling <select id="oD"><option value="easy">Easy: holds the lane, levels the wings</option><option value="real">Realistic: slides, rolls and loops</option></select></label>
+    <label>Car handling <select id="oD"><option value="easy">Easy: holds the lane for you</option><option value="real">Realistic: grips like a road car</option><option value="sport">Sport: sharper, a little loose</option><option value="rally">Rally: at home on dirt and gravel</option><option value="drift">Drift: long slides you can hold</option><option value="ice">Driving on ice</option></select></label>
+    <label>Plane handling <select id="oJ"><option value="easy">Easy: levels the wings</option><option value="real">Realistic: rolls and loops</option></select></label>
     <label>Up arrow in a plane <select id="oK"><option value="0">Climbs</option><option value="1">Dives, like a real stick</option></select></label>
     <label>Autodrive pace <select id="oP"><option value="0.8">Relaxed</option><option value="1">Normal</option><option value="1.35">Brisk</option><option value="9">Extreme: ignores every rule</option></select></label>
     <label>Traffic <select id="oT"><option value="1">On</option><option value="0">Off</option></select></label>
+    <label>Measured 3D buildings <select id="oR"><option value="1">On, where they exist</option><option value="0">Off</option></select></label>
     <label>People, trains, boats, planes <select id="oL"><option value="1">On</option><option value="0">Off</option></select></label>
     <label>Sound <select id="oS"><option value="1">On</option><option value="0">Off</option></select></label>
     <label>Time of day <input id="oH" type="range" min="0" max="24" step="0.25"></label>

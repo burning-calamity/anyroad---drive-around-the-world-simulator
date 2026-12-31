@@ -28,13 +28,13 @@ export class People {
     m.onBeforeCompile = sh => { sh.vertexShader = vs(sh.vertexShader); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vP;').replace('#include <map_fragment>', 'diffuseColor.rgb = vP;'); };
     this.m = new THREE.InstancedMesh(g, m, MAX); this.m.count = 0; this.m.frustumCulled = false; this.m.castShadow = this.m.receiveShadow = true; this.m.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); this.m.customDepthMaterial.onBeforeCompile = sh => { sh.vertexShader = vs(sh.vertexShader); }; scene.add(this.m);
   }
-  setOrigin() { this.list = []; this.spots = []; this.cross = []; this.t = 0; }
+  setOrigin() { this.stay = null; this.list = []; this.spots = []; this.cross = []; this.t = 0; }
   dropTile(t) { this.list = this.list.filter(p => p.c?.t !== t && p.walk?.t !== t); this.spots = this.spots.filter(s => s[0] !== t); }
   scout(px, pz) { // where could someone be walking within sight?
     const out = [], R = 135; for (const t of this.w.near.values()) { if (t.state !== 3 || (t.d ?? 0) > R) continue; const lx = px - t.X, lz = pz - t.Zz, a = t.pathPts;
       for (const p of t.paths) if (p.town && p.rank > 1 && p.rank < 7 && p.kind < 3 && !p.br) for (let i = 0; i < p.n - 1; i += 2) { const o = (p.o + i) * 3; if (!(t.pathSide[p.o + i] & t.pathSide[p.o + i + 1])) continue; if (Math.abs(a[o] - lx) < R && Math.abs(a[o + 1] - lz) < R) out.push([t, p, i]); }
       const W = t.walkPts, ix = t.walkIx; for (let k = 0; k < ix.length; k += 3) for (let i = 0; i < ix[k + 1] - 1; i++) { const o = (ix[k] + i) * 2; if (Math.abs(W[o] - lx) < R && Math.abs(W[o + 1] - lz) < R) out.push([t, null, i, k]); } }
-    this.spots = out;
+    this.spots = out; const old = this.stay || new Map(), stay = this.stay = new Map(); for (const t of this.w.near.values()) { const W = t.state === 3 && t.waiting; if (!W) continue; for (let i = 0; i < W.length; i += 4) { const x = W[i] + t.X, z = W[i + 2] + t.Zz; if (Math.abs(x - px) > 130 || Math.abs(z - pz) > 130) continue; for (let k = 0; k < 3; k++) { const id = t.x + '/' + t.y + '/' + i + '/' + k, r = Math.sin((W[i] + k * 7.3) * 91.7 + W[i + 2]) * 43758.5, f = r - Math.floor(r); if (f > [.7, .4, .2][k]) continue; if (old.has(id)) { stay.set(id, old.get(id)); continue; } const s = Math.sin(W[i + 3]), c = Math.cos(W[i + 3]), a = (k - .8) * .8 + f; stay.set(id, { x: x + c * a, y: W[i + 1], z: z - s * a, yaw: W[i + 3] + (f - .35) * 1.6, size: .92 + f * .2, ph: f * 6, look: [TOPS, LEGS, SKIN, HAIR].map(l => new THREE.Color(l[Math.random() * l.length | 0])) }); } } } // passengers waiting on platforms
   }
   spawn(px, pz, fx, fz, fresh) {
     if (!this.spots.length) return; const [t, p, i, k] = this.spots[Math.random() * this.spots.length | 0]; if (t.dead) return; const q = { t0: Math.random() * 9, v: 1.05 + Math.random() * .7, ph: Math.random() * 6, off: 0, cross: 0, wait: 0, amp: 1, size: .92 + Math.random() * .16, idle: Math.random() < .1 ? 4 + Math.random() * 20 : 0 };
@@ -83,6 +83,7 @@ export class People {
       q.yaw += Math.atan2(Math.sin(yaw - q.yaw), Math.cos(yaw - q.yaw)) * Math.min(1, dt * 7); q.amp += ((v > .1 ? Math.min(1.25, .55 * v / 1.35) : 0) - q.amp) * Math.min(1, dt * 6); q.ph += dt * (v > 3 ? 13 : v * 5.1);
       if (d > 135 || n >= MAX) continue; M4.compose(V.set(q.x, q.h + (q.hop || 0), q.z), Q.setFromAxisAngle(UP, q.yaw), S.setScalar(q.size)); this.m.setMatrixAt(n, M4); col.aGait.setXY(n, q.ph, q.amp); q.look[0].toArray(col.aTop.array, n * 3); q.look[1].toArray(col.aLeg.array, n * 3); q.look[2].toArray(col.aSkin.array, n * 3); q.look[3].toArray(col.aHair.array, n * 3); n++;
     }
+    if (this.stay) for (const q of this.stay.values()) { if (n >= MAX) break; if (Math.abs(q.x - px) > 125 || Math.abs(q.z - pz) > 125) continue; M4.compose(V.set(q.x, q.y, q.z), Q.setFromAxisAngle(UP, q.yaw + Math.sin(this.t * .3 + q.ph) * .25), S.setScalar(q.size)); this.m.setMatrixAt(n, M4); col.aGait.setXY(n, q.ph, .03); q.look[0].toArray(col.aTop.array, n * 3); q.look[1].toArray(col.aLeg.array, n * 3); q.look[2].toArray(col.aSkin.array, n * 3); q.look[3].toArray(col.aHair.array, n * 3); n++; }
     if (this.list.some(q => q.gone)) this.list = this.list.filter(q => !q.gone); this.m.count = n; if (n) { this.m.instanceMatrix.needsUpdate = true; for (const k in col) col[k].needsUpdate = true; }
   }
 }

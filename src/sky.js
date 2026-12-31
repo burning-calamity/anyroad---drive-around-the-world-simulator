@@ -4,20 +4,21 @@ import * as THREE from 'three';
 import { clamp, damp, sstep } from './geo.js';
 import { Atmo, air, SKY } from './atmo.js';
 import { lit } from './shade.js';
+import { Weather } from './weather.js';
 
 // Everything the sky lights up reads these shared uniforms.
 export const env = {
   uTime: { value: 0 }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color() },
   uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uNight: { value: 0 }, uCover: { value: 0 }, uWet: { value: 0 }, uShade: { value: 0 }, // cloud cover, wet roads; uShade: spare
+  uPud: { value: 0 }, uRainy: { value: 0 }, uSnowy: { value: 0 }, uGale: { value: .4 }, uBlow: { value: new THREE.Vector2(1, .3) }, // puddles, rain falling now, snow lying about, how hard the wind blows and where to
   uClip: { value: 3 }, // leaves closer to the camera than this are not drawn
 };
 
 const WIDE = 460, MOON = [.36, .45, .66], NIGHT = [.0085, .0145, .030];
-// weather: how grey, how much sun, haze in the air, mist near the ground (per metre, and how high it reaches), how wet, strength of the clouds' shadows
-const WEATHER = { fair: [0, 1, 4.5, 3.2e-5, 300, 0, .92], cloudy: [.75, .62, 8, 9e-5, 340, 0, .8], rain: [.9, .4, 11, 2.6e-4, 520, 1, .8], fog: [.85, .42, 8, 1 / 300, 150, .35, 0] };
+const SAND = [1, .70, .42]; // what sand in the air does to the light
 export class Sky {
   constructor(renderer, scenes) {
-    this.renderer = renderer; this.hour = 15.5; this.south = false; this.weather = 'fair'; this.atmo = new Atmo(renderer); this.alt = 100; this.floor = null;
+    this.renderer = renderer; this.hour = 15.5; this.south = false; this.wx = new Weather(); this.atmo = new Atmo(renderer); this.alt = 100; this.floor = null;
     const dome = disc => new THREE.Mesh(new THREE.SphereGeometry(1000, 48, 24), new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, side: THREE.BackSide, depthTest: false, depthWrite: false, fog: false, uniforms: { ...air, uDisc: this.uDisc }, vertexShader: 'out vec3 v; void main(){ v = position; gl_Position = projectionMatrix * vec4(mat3(modelViewMatrix) * position, 1.); }',
       fragmentShader: `in vec3 v; layout(location = 0) out vec4 o; ${SKY} uniform vec3 uDisc; void main(){ vec3 d = normalize(v), c = sky(d)${disc ? ' + uDisc * smoothstep(.99995, .99997, dot(d, uSunD))' : ''}; o = vec4(c, 1.);\n#ifdef TONE_MAPPING\no.rgb = toneMapping(o.rgb);\n#endif\no = linearToOutputTexel(o); }` }));
     this.uDisc = { value: new THREE.Color() }; this.mesh = dome(true); this.mesh.frustumCulled = false; this.mesh.renderOrder = -10; scenes.far.add(this.mesh); // only seen when the picture is drawn without its finishing passes
@@ -31,20 +32,23 @@ export class Sky {
     const g = new THREE.Mesh(new THREE.CircleGeometry(900, 32).rotateX(-Math.PI / 2).translate(0, -30, 0), this.groundMat = new THREE.MeshBasicMaterial({ color: 0x555550, fog: false })); g.renderOrder = 1; this.envScene.add(g);
     this.fog = new THREE.Vector4(0, 0, 260, 0); this.moon = new THREE.Color(); this.amb = new THREE.Color(); this.disc = this.uDisc.value; this.lightDir = new THREE.Vector3(0, 1, 0); this.set(this.hour);
   }
+  get weather() { return this.wx.kind; } set weather(k) { this.wx.set(k); }
   set(hour, south = this.south) {
-    this.hour = (hour + 24) % 24; this.south = south; const W = WEATHER[this.weather] || WEATHER.fair, a = (this.hour - 6) / 12 * Math.PI, el = Math.sin(a) * 1.02, dir = env.uSun.value;
-    dir.set(Math.cos(a), el, (south ? -1 : 1) * (.42 + .2 * Math.max(0, el))).normalize(); const y = dir.y, night = 1 - sstep(-.21, -.03, y); this.day = 1 - night; env.uNight.value = 1 - sstep(-.12, .06, y); env.uCover.value = W[0] ? 1 : 0; env.uWet.value = W[5]; this.strength = W[6];
+    this.hour = (hour + 24) % 24; this.south = south; const W = this.wx.now, G = clamp(W.grey / .75, 0, 1), sand = SAND.map(v => 1 + (v - 1) * W.dust), a = (this.hour - 6) / 12 * Math.PI, el = Math.sin(a) * 1.02, dir = env.uSun.value;
+    dir.set(Math.cos(a), el, (south ? -1 : 1) * (.42 + .2 * Math.max(0, el))).normalize(); const y = dir.y, night = 1 - sstep(-.21, -.03, y); this.day = 1 - night; env.uNight.value = 1 - sstep(-.12, .06, y); env.uCover.value = G; env.uWet.value = W.wet; env.uPud.value = W.pud; env.uSnowy.value = W.lie; this.strength = W.shade;
     this.dusk = 1 + 8 * sstep(.03, -.10, y); const moon = y < -.12, L = this.lightDir.copy(dir); if (moon) L.set(-dir.x * .6, .75, dir.z).normalize(); else if (L.y < .05) { L.y = .05; L.normalize(); }
     // the sky, and what of the sunlight comes through it
-    air.uMie.value = W[2]; air.uGloom.value = W[0]; air.uSunD.value.copy(dir); air.uGlow.value.set(...NIGHT.map(v => v * night * (1 - W[0] * .35)), this.day); this.moonlit = moon; this.view();
-    const s = this.atmo.sunlight(y).map(v => v * W[1]), up = clamp((y + .02) / .06, 0, 1), sun = moon ? MOON.map(v => v * sstep(-.11, -.2, y) * (1 - W[0] * .6)) : s.map(v => v * up), E = sun.reduce((p, c) => p + c, 0) / 3;
-    const day = this.day * clamp(y * 5, 0, 1), cl = [...[.97, 1, 1.05].map((v, i) => (v * E * 2 + sun[i]) / 3 * (W[0] ? .05 : .085)), (W[0] ? .15 : .34) * day]; let A = this.atmo.ambient([0, 0, 0], cl); const B = [.20, .19, .145].map((v, i) => v / Math.PI * (sun[i] * L.y + A.up[i])); A = this.atmo.ambient(B, cl); const lift = 1.15 + night * 1.1; // eyes make more of a moonlit night than a camera would
-    this.tick = 0; for (const { sun: l, probe, sc } of this.lights) { l.color.setRGB(...sun); probe.sh.copy(A.sh); probe.intensity = lift; sc.fog.color.setRGB(...A.horizon); sc.fog.density = lit.uHazeK.value = { fair: 1 / 26000, cloudy: 1 / 12000, rain: 1 / 4200, fog: 1 / 420 }[this.weather] || 1 / 26000; }
-    env.uSunCol.value.setRGB(...sun.map(v => v / 4.2)); env.uHorizon.value.setRGB(...A.horizon); env.uZenith.value.setRGB(...A.zenith); this.groundMat.color.setRGB(...B); this.moon.setRGB(...(moon ? sun : [0, 0, 0])); this.amb.setRGB(...A.up.map(v => v / Math.PI)); { const g = (s[0] + s[1] + s[2]) / 3 / Math.max(1e-3, (s[0] + s[1] + s[2]) / 3 / W[1]), k = W[0] * .7, l = Math.max(...s, 1e-3); this.tint = s.map(v => W[1] * (1 + (Math.min(1.6, l / Math.max(v, l * .35)) * .86 - 1) * k)); } this.stars = night * (W[0] ? 0 : 1); this.disc.setRGB(...(moon ? [0, 0, 0] : s.map(v => v * 26 * (W[0] ? 0 : 1))));
+    air.uMie.value = W.haze; air.uGloom.value = W.grey; air.uSunD.value.copy(dir); air.uGlow.value.set(...NIGHT.map(v => v * night * (1 - W.grey * .35)), this.day); this.moonlit = moon; this.view();
+    const s = this.atmo.sunlight(y).map((v, i) => v * W.sun * sand[i]), up = clamp((y + .02) / .06, 0, 1), sun = moon ? MOON.map(v => v * sstep(-.11, -.2, y) * (1 - W.grey * .6)) : s.map(v => v * up), E = sun.reduce((p, c) => p + c, 0) / 3;
+    const day = this.day * clamp(y * 5, 0, 1), cl = [...[.97, 1, 1.05].map((v, i) => (v * E * 2 + sun[i]) / 3 * (.085 - .035 * G)), (.34 - .19 * G) * day]; let A = this.atmo.ambient([0, 0, 0], cl); const B = [.20, .19, .145].map((v, i) => v + ([.70, .73, .78][i] - v) * W.lie * .8).map((v, i) => v / Math.PI * (sun[i] * L.y + A.up[i])); A = this.atmo.ambient(B, cl); const lift = 1.15 + night * 1.1; // eyes make more of a moonlit night than a camera would
+    this.tick = 0; for (const { sun: l, probe, sc } of this.lights) { l.color.setRGB(...sun); probe.sh.copy(A.sh); probe.intensity = lift; sc.fog.color.setRGB(...A.horizon.map((v, i) => v * sand[i])); sc.fog.density = lit.uHazeK.value = 1 / W.far; } this.sh0 = A.sh.coefficients[0].clone();
+    env.uSunCol.value.setRGB(...sun.map(v => v / 4.2)); env.uHorizon.value.setRGB(...A.horizon.map((v, i) => v * sand[i])); env.uZenith.value.setRGB(...A.zenith); this.groundMat.color.setRGB(...B); this.moon.setRGB(...(moon ? sun : [0, 0, 0])); this.amb.setRGB(...A.up.map(v => v / Math.PI)); { const g = (s[0] + s[1] + s[2]) / 3 / Math.max(1e-3, (s[0] + s[1] + s[2]) / 3 / W.sun), k = W.grey * .7, l = Math.max(...s, 1e-3); this.tint = s.map(v => W.sun * (1 + (Math.min(1.6, l / Math.max(v, l * .35)) * .86 - 1) * k)); } this.stars = night * (1 - G); this.disc.setRGB(...(moon ? [0, 0, 0] : s.map(v => v * 26 * (1 - G) ** 2)));
     // exposure: like an eye, it opens in the dark, but not all the way
-    const light = E * Math.max(.12, L.y) + (A.up[0] + A.up[1] + A.up[2]) / 3 * lift; this.exposure = clamp(.98 * (4.6 / Math.max(.02, light)) ** .62, .7, 3.4 - 1.6 * night); this.mist = W[3] * (this.weather === 'fair' ? 1 + 9 * sstep(10, 7.5, this.hour) * sstep(4, 5.5, this.hour) + 2.5 * sstep(16, 18, this.hour) * sstep(20, 18.5, this.hour) : 1); this.fog.x = this.mist; this.fog.z = this.weather === 'fair' && this.hour < 10 && this.hour > 4 ? 210 : W[4];
+    const light = E * Math.max(.12, L.y) + (A.up[0] + A.up[1] + A.up[2]) / 3 * lift; this.exposure = clamp(.98 * (4.6 / Math.max(.02, light)) ** .62, .7, 3.4 - 1.6 * night); { const c = 1 - clamp(W.grey * 3 + W.dust * 3, 0, 1); this.mist = W.mist * (1 + c * 9 * sstep(10, 7.5, this.hour) * sstep(4, 5.5, this.hour) + c * 2.5 * sstep(16, 18, this.hour) * sstep(20, 18.5, this.hour)); this.fog.x = this.mist; this.fog.z = c > .5 && this.hour < 10 && this.hour > 4 ? 210 : W.mistH; } this.sand = sand;
     this.onSet?.(this); this.envRT?.dispose(); this.envRT = this.pm.fromScene(this.envScene, 0, 1, 3000); this.onEnv?.(this.envRT.texture);
   }
+  // lightning lights up everything at once
+  flash(k) { if (!k && !this.lit) return; this.lit = k; for (const { probe } of this.lights) { probe.sh.coefficients[0].copy(this.sh0); const v = k * (4 + 5 * this.day); probe.sh.coefficients[0].x += v * .82; probe.sh.coefficients[0].y += v * .88; probe.sh.coefficients[0].z += v; } }
   view() { air.uE0.value = 5.4 * this.dusk; this.atmo.view(this.alt); if (this.moonlit) air.uE0.value = 0; this.seen = this.alt; } // by night the clouds and the haze are lit by the moon instead
   // focus: the player; up: height above the ground, for aircraft
   update(dt, focus, camPos, speed, up = 0) {

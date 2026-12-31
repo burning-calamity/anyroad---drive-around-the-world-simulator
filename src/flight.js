@@ -61,6 +61,7 @@ export class Plane {
     const cl = al < A0 ? Math.max(-.6, al / A0) : Math.max(.3, 1 - (al - A0) * 3), gl = this.onGround ? .75 : 1, L = clamp(Q * cl * G * gl, -s.gmax * .5 * G, s.gmax * G); acc.set(0, -G, 0); v1.copy(up).addScaledVector(dir, -up.dot(dir)).normalize(); acc.addScaledVector(v1, L); acc.addScaledVector(left, -clamp(be, -.4, .4) * Q * G * .55);
     const low = !s.fixed && this.gearDown ? .5 * Math.min(2.5, Q) * .3 : 0, drag = s.a0 * (V / (s.low ? lerp(s.low, s.vmax, clamp((P.y - 1500) / 9000, 0, 1)) : s.vmax)) ** 2 + // thin air high up is what the fastest ones need
       .085 * G * Math.min(Q, 12) * cl * cl + low + (brake && !this.onGround ? 1.2 + Q * .12 : 0); acc.addScaledVector(dir, -drag); acc.addScaledVector(fwd, s.a0 * over * this.throttle * (s.prop ? 1.35 - .35 * V / s.vmax : 1)); vel.addScaledVector(acc, dt);
+    if (this.bumps && !this.onGround) { const b = this.bumps; vel.y += b.y * dt; this.p += b.roll * dt * 7; this.q += b.pitch * dt * 7; this.r += b.yaw * dt * 7; } // the air is not always smooth
     // attitude
     const hold = clamp((V / s.vs - .3) * 1.6, 0, 1); let p, qn; const carry = (L - G * v2.set(0, 1, 0).dot(v1)) / Math.max(12, V);
     if (this.easy || want) {

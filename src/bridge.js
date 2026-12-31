@@ -1,13 +1,15 @@
 // Towers, cables and hangers for big bridges. The plan for a bridge is made once for its whole length from map data
 // alone, and each tile then draws only the pieces that stand inside it, so nothing is doubled or cut in half.
 import { clamp, lerp } from './geo.js';
+import { SPANS } from './spans.js';
+import { zones, doubleDeck } from './viaduct.js';
 
 const STEEL = [.60, .63, .64], hex = c => /^#[0-9a-f]{6}$/i.test(c || '') ? [1, 3, 5].map(i => (parseInt(c.slice(i, i + 2), 16) / 255) ** 2.2) : null;
 
 function wet(net, x, z) { // is this point on mapped water?
-  const k = 4096 / net.S, px = x * k, py = z * k; let on = false;
-  for (const f of net.T.vt.water || []) { if (f.type !== 3 || f.props.brunnel === 'tunnel') continue; for (const r of f.geom) for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if ((r[i + 1] > py) !== (r[j + 1] > py) && px < (r[j] - r[i]) * (py - r[i + 1]) / (r[j + 1] - r[i + 1]) + r[i]) on = !on; }
-  return on;
+  const k = 4096 / net.S, px = x * k, py = z * k;
+  for (const f of net.T.vt.water || []) { if (f.type !== 3 || f.props.brunnel === 'tunnel') continue; let on = false; for (const r of f.geom) for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if ((r[i + 1] > py) !== (r[j + 1] > py) && px < (r[j] - r[i]) * (py - r[i + 1]) / (r[j + 1] - r[i + 1]) + r[i]) on = !on; if (on) return true; } // each water on its own: a river and a bay mapped over each other are still water
+  return false;
 }
 
 // Tall narrow things in one tile that could be bridge towers
@@ -39,6 +41,17 @@ function leaps(ch) {
     else if (g > 1800) out.push([p.s + g * .2, q.s - g * .2]); else if (p.end || q.end || (!isle && g <= 760)) out.push([p.s + g * .235, q.s - g * .235]); else out.push([p.s, q.s]); }
   return out;
 }
+// The real bridges this one is, if it is a well-known long one: where its main span begins and ends, how high, how built
+export function real(ch) {
+  if (ch.real !== undefined) return ch.real; ch.real = []; const { pts, L } = ch; if (ch.type !== 1 || L < 250) return ch.real; const best = new Map();
+  for (const net of new Set(pts.map(p => p.net))) { const N = 2 ** 14; net.know ||= SPANS.map((k, i) => { const q = Math.sin(k[0] * Math.PI / 180); return { i, x: ((k[1] + 180) / 360 * N - net.x) * net.S, z: ((.5 - Math.log((1 + q) / (1 - q)) / (4 * Math.PI)) * N - net.y) * net.S }; }).filter(k => k.x > -300 && k.z > -300 && k.x < net.S + 300 && k.z < net.S + 300);
+    for (const k of net.know) for (const p of pts) if (p.net === net) { const d = Math.hypot(net.nx[p.id] - k.x, net.nz[p.id] - k.z); if (d < 150 && !(best.get(k.i)?.d <= d)) best.set(k.i, { d, s: p.s }); } }
+  if (!best.size) return ch.real; const feet = stands(ch).map(c => c.s); /* the map's own towers and islands say exactly where */
+  for (const net of new Set(pts.map(p => p.net))) for (const t of net.tall || []) { let bd = 42, s = -1; for (const p of pts) if (p.net === net) { const d = Math.hypot(net.nx[p.id] - t.x, net.nz[p.id] - t.z); if (d < bd) { bd = d; s = p.s; } } if (s >= 0 && t.H > 40) feet.push(s); }
+  for (const [i, { s }] of best) { const [, , span, kind, room, high] = SPANS[i]; let a = s - span / 2, b = s + span / 2, bs = 640; for (const p of feet) for (const q of feet) { const d = q - p; if (Math.abs(d / span - 1) > .09) continue; const v = Math.abs((p + q) / 2 - s) + Math.abs(d - span) * 2; if (v < bs) { bs = v; a = p; b = q; } } const e = pts[Math.min(pts.length - 1, idx(pts, (a + b) / 2))]; if (a < -span * .12 || b > L + span * .12) continue; ch.real.push({ a, b, span: b - a, kind, high, room: wet(e.net, e.net.nx[e.id], e.net.nz[e.id]) ? room : 0 }); }
+  return ch.real;
+}
+export const wetShare = ch => { let a = 0, b = 0; for (const p of ch.pts) { if (p.s < ch.L * .06 || p.s > ch.L * .94) continue; b++; if (wet(p.net, p.net.nx[p.id], p.net.nz[p.id])) a++; } return b ? a / b : 0; }; // how much of a bridge runs over water
 export const wideWater = ch => { const C = stands(ch), o = []; for (let i = 1; i < C.length; i++) { const p = C[i - 1], q = C[i], g = q.s - p.s; if ((p.isle || q.isle) && (p.isle || p.on) && !q.end && g > 900 && g < 3400) o.push([p.s, q.s]); } return o; }; // long stretches of sea between two piers: ships pass here, so the deck has to be high
 function plan(ch) { // { towers, groups: [{ towers, spans, stay, first, last }] }, a group being one suspension or cable-stayed bridge
   if (ch.big !== undefined) return ch.big; ch.big = null; const { pts, L, prof: h } = ch; if (ch.type !== 1 || ch.rank < 5 || L < 260 || !h) return null;
@@ -49,11 +62,12 @@ function plan(ch) { // { towers, groups: [{ towers, spans, stay, first, last }] 
     const s = pts[at].s, near = towers.find(q => Math.abs(q.s - s) < 45); if (near) { near.top = Math.max(near.top, top); near.col ||= t.col; near.fine ||= t.H0 > 5; near.parts.push(t); } else towers.push({ s, top, col: t.col, fine: t.H0 > 5, mid: t.H0 < -20, parts: [t] });
   } }
   const isles = leaps(ch).isles || []; let links = []; // which neighbours in the row belong to the same bridge
-  if (!towers.length) for (const t of leaps(ch)) t.forEach((s, k) => { let i = towers.findIndex(q => Math.abs(q.s - s) < 30); if (i < 0) i = towers.push({ s, top: 0, col: null, parts: [] }) - 1; if (k) links.push([towers.findIndex(q => Math.abs(q.s - t[k - 1]) < 30), i]); });
+  const known = real(ch), row = towers.length ? [] : [...known.filter(k => k.kind === 's' || k.kind === 'c').map(k => [k.a, k.b]), ...leaps(ch).filter(t => !known.some(k => k.kind && t[t.length - 1] > k.a - 40 && t[0] < k.b + 40))];
+  if (!towers.length) for (const t of row) t.forEach((s, k) => { let i = towers.findIndex(q => Math.abs(q.s - s) < 30); if (i < 0) i = towers.push({ s, top: 0, col: null, parts: [] }) - 1; if (k) links.push([towers.findIndex(q => Math.abs(q.s - t[k - 1]) < 30), i]); });
   else { towers.sort((a, b) => a.s - b.s); for (let i = 1; i < towers.length; i++) { const d = towers[i].s - towers[i - 1].s; if (d > 90 && d < 2300) links.push([i - 1, i]); } }
   if (!towers.length) return null; const groups = towers.map(t => [t]); for (const [i, j] of links) { const a = groups.find(g => g.includes(towers[i])), b = groups.find(g => g.includes(towers[j])); if (a !== b) { a.push(...b); groups.splice(groups.indexOf(b), 1); } }
-  const list = groups.map(g => { g.sort((a, b) => a.s - b.s); const spans = [], n = g.length; for (let i = 1; i < n; i++) spans.push([i - 1, i]); const wide = Math.max(0, ...spans.map(([a, b]) => g[b].s - g[a].s)), stay = wide <= 520, sea = t => { const p = pts[Math.min(pts.length - 1, idx(pts, t.s))]; return wet(p.net, p.net.nx[p.id], p.net.nz[p.id]) || isles.some(c => Math.abs(c - t.s) < 9); }, deck = s => h[Math.min(pts.length - 1, idx(pts, s))];
-    for (const t of g) { t.sea = sea(t); t.wide = wide; } for (const t of g) if (!t.top) t.top = deck(t.s) + (stay ? clamp(wide * .22, 34, 105) : clamp(wide * .1 + 8, 34, 150));
+  const list = groups.map(g => { g.sort((a, b) => a.s - b.s); const spans = [], n = g.length; for (let i = 1; i < n; i++) spans.push([i - 1, i]); const wide = Math.max(0, ...spans.map(([a, b]) => g[b].s - g[a].s)), own = known.find(k => k.kind && Math.abs((k.a + k.b) / 2 - (g[0].s + g[n - 1].s) / 2) < k.span * .3), stay = own ? own.kind === 'c' : wide <= 520, sea = t => { const p = pts[Math.min(pts.length - 1, idx(pts, t.s))]; return wet(p.net, p.net.nx[p.id], p.net.nz[p.id]) || isles.some(c => Math.abs(c - t.s) < 9); }, deck = s => h[Math.min(pts.length - 1, idx(pts, s))];
+    for (const t of g) { t.sea = sea(t); t.wide = wide; } if (own?.high) for (const t of g) if (!t.top && own.high > deck(t.s) + 25) t.top = own.high; for (const t of g) if (!t.top) t.top = deck(t.s) + (stay ? clamp(wide * .22, 34, 105) : clamp(wide * .1 + 8, 34, 150));
     // on either side the cables run to the next island or shore, or as far as they usually would, but stop before the first slip road so that no hanger lands in a lane
     const side = (t, d, o) => { const span = o ? Math.abs(o.s - t.s) : 200, want = (stay ? .46 : .38) * span, next = isles.map(c => (c - t.s) * d).filter(e => e > Math.max(55, span * .16) && e < want * 1.35).sort((a, b) => a - b)[0]; let R = Math.min(next ?? want, d < 0 ? t.s : L - t.s); for (const q of towers) if (!g.includes(q) && (q.s - t.s) * d > 0) R = Math.min(R, (q.s - t.s) * d * .48);
       for (let r = 60; r < R; r += 12) { const p = pts[Math.min(pts.length - 1, idx(pts, t.s + d * r))]; if (slipNear(p.net, p.net.nx[p.id], p.net.nz[p.id], 27)) return Math.max(stay ? 0 : 60, r - 16); } return R; };
@@ -131,7 +145,9 @@ const GIRD = [.50, .53, .54, 1], CONC = [.60, .59, .56, 0], WIRE = [.66, .68, .6
 // One suspension or cable-stayed bridge: towers on their foundations, cables, and the blocks that hold the ends
 function suspend({ T, S, ch, feet, g, at, width, own, under, inside, box, rod, ground, paint, look }) {
   const { L } = ch, { towers, spans, stay, first, last } = g, mid0 = towers.some(t => t.mid), steel = paint || !stay || look > .62, col = paint ? [...paint, 1] : steel ? [...(stay ? [.70, .72, .72] : look > .8 ? [.40, .50, .46] : look < .18 ? [.44, .55, .62] : [.60, .63, .64]), 1] : [.66, .65, .62, 0], A = stay && !mid0 && !towers.some(t => t.parts.length) && look > .4, cross = !stay && look < .72;
-  const edge = [0, 1].map(e => p => { const w = width(p), u = mid0 ? (w[0] + w[1]) / 2 : w[e]; return [p.x + w[2] * u, p.z + w[3] * u]; }), deckAt = (p, e) => { const [x, z] = edge[e](p), w = width(p); return [x, (mid0 ? p.h : w[4 + e]) - .15, z]; };
+  const edge = [0, 1].map(e => p => { const w = width(p), u = mid0 ? (w[0] + w[1]) / 2 : w[e] + (e ? -.5 : .5); return [p.x + w[2] * u, p.z + w[3] * u]; }), // the very edge of the deck
+    socket = (p, e, d) => { const w = width(p), s = e ? -1 : 1; box([d[0] - p.tx * .32, d[1] - .15, d[2] - p.tz * .32], [d[0] + p.tx * .32, d[1] - .15, d[2] + p.tz * .32], .24, GIRD); box([d[0], d[1], d[2]], [d[0], d[1] + .75, d[2]], .12, GIRD); box([d[0], d[1] - .62, d[2]], [d[0] + w[2] * s * 1.6, d[1] - .62, d[2] + w[3] * s * 1.6], .17, GIRD); }, // where a hanger holds it
+     deckAt = (p, e) => { const [x, z] = edge[e](p), w = width(p); return [x, (mid0 ? p.h : w[4 + e]) - .15, z]; };
   for (const t of towers) {
     const p = at(t.s); if (!inside(p.x, p.z) || !own(p) || t.fine || t.mid) continue; const [lo, hi, nx, nz, hl, hr] = width(p), dn = Math.min(p.h, hl, hr), up1 = Math.max(p.h, hl, hr), g0 = ground(p), rise = t.top - p.h, dt = clamp(rise * .035, 1.3, 3.8), dw = clamp(rise * .022, 1, 2.6), q = (u, v, y) => [p.x + nx * u + p.tx * v, y, p.z + nz * u + p.tz * v], block = (u, v, a, b, y0, y1, k, c) => T.quads.frustum([[-a, -b], [a, -b], [a, b], [-a, b]].map(([i, j]) => q(u + i, v + j, y0)), [[-a * k, -b * k], [a * k, -b * k], [a * k, b * k], [-a * k, b * k]].map(([i, j]) => q(u + i, v + j, y1)), c);
     const cu = (lo + hi) / 2, half = (hi - lo) / 2, legs = [[lo - dw, -1], [hi + dw, 1]].map(([o0, d]) => { let o = o0; for (let k = 0; k < 7 && T.blocked?.(p.x + nx * o, p.z + nz * o, dn - 3, dw + .8); k++) o += d * 1.6; return [o, d]; });
@@ -140,7 +156,7 @@ function suspend({ T, S, ch, feet, g, at, width, own, under, inside, box, rod, g
     if (t.sea) { const a = half + dw * 2 + (A ? half * .35 : 0) + 5, b = clamp(rise * .16, 9, 21); block(cu, 0, a + 2.4, b + 2.4, g0 - 9, g0 + 2.6, .985, CONC); block(cu, 0, a, b, g0 + 2.4, foot, .97, CONC); }
     for (const [o, d] of legs) { const f = (y, k) => [[-dw * k, -dt * k], [dw * k, -dt * k], [dw * k, dt * k], [-dw * k, dt * k]].map(([a, b]) => q(lean(o, d, y) + a, b, y)); const n = 3; for (let k = 0; k < n; k++) { const y0 = lerp(g0 - 4, t.top, k / n), y1 = lerp(g0 - 4, t.top, (k + 1) / n), w = v => lerp(1.18, .8, v); T.quads.frustum(f(y0, w(k / n)), f(y1, w((k + 1) / n)), col); }
       if (!t.sea) { block(lean(o, d, g0), 0, dw * 2.1, dt * 1.9, g0 - 5, foot, .9, CONC); } block(lean(o, d, foot), 0, dw * 1.45, dt * 1.35, foot - .5, foot + 1.6, .92, CONC);
-      if (!A) { block(lean(o, d, t.top), 0, dw * 1.05, dt * 1.1, t.top - .4, t.top + 1.7, .8, col); block(lean(o, d, t.top), 0, .28, .28, t.top + 1.7, t.top + 2.5, 1, BEACON); } }
+      if (!A) { block(lean(o, d, t.top), 0, dw * 1.05, dt * 1.1, t.top - .4, t.top + 1.7, .8, col); block(lean(o, d, t.top), 0, .28, .28, t.top + 1.7, t.top + 2.5, 1, BEACON); if (!stay) box(q(lean(o, d, t.top), 0, t.top + .35), q((d < 0 ? lo + .5 : hi - .5) + d * .3, 0, t.top + .35), .62, col); /* the saddle reaches in to the cable */ } }
     if (A) { block(cu, 0, apex + dw * 1.1, dt * .9, t.top - rise * .06, t.top + 1.4, .8, col); block(cu, 0, .28, .28, t.top + 1.4, t.top + 2.2, 1, BEACON); }
     const bar = (y, k) => box(q(lean(...legs[0], y), 0, y), q(lean(...legs[1], y), 0, y), k, col), below = dn - (under(p) ? 12 : 5.4); if (below - g0 > 6) bar(below, 1.5);
     const levels = A ? [] : cross ? [up1 + 9, ...[.42, .70].map(k => p.h + rise * k), t.top - 1.8] : [p.h + rise * .42, p.h + rise * .72, t.top - 1.6]; levels.forEach((y, k) => { if (y < up1 + 8) return; bar(y, k === levels.length - 1 ? 1.6 : 1.2); });
@@ -148,13 +164,15 @@ function suspend({ T, S, ch, feet, g, at, width, own, under, inside, box, rod, g
   }
   const step = 13, seen = p => p.x > -40 && p.z > -40 && p.x < S + 40 && p.z < S + 40;
   if (stay) { for (const [i, t] of towers.entries()) for (const d of [-1, 1]) { const o = towers[i + d], R = o ? Math.abs(o.s - t.s) * .5 - 5 : d < 0 ? t.s - first : last - t.s, base = at(t.s); if (R < 24 || base.x < -400 || base.z < -400 || base.x > S + 400 || base.z > S + 400) continue; const w = width(base), n = Math.max(3, Math.round(R / 12.5)); for (let k = 1; k <= n; k++) { const r = 11 + (R - 11) * (k / n), p = at(t.s + d * r); if (!inside(p.x, p.z) || !own(p)) continue; const y = lerp(base.h + (t.top - base.h) * .52, t.top - 2, k / n); for (const e of [0, 1]) { const f = A ? [base.x + w[2] * ((w[0] + w[1]) / 2 + (e ? .8 : -.8)), base.z + w[3] * ((w[0] + w[1]) / 2 + (e ? .8 : -.8))] : edge[e](base), c = deckAt(p, e); rod(c, [f[0], y, f[1]], .11, [.78, .79, .78, 3], 5); box(c, [c[0], c[1] + .9, c[2]], .24, GIRD); } } } return; }
-  const wire = clamp(Math.max(...spans.map(([a, b]) => towers[b].s - towers[a].s)) * .00052, .3, .58), strand = (s0, s1, y) => { // a cable from s0 to s1 whose height is y(s), with hangers down to the deck
+  const wire = clamp(Math.max(...spans.map(([a, b]) => towers[b].s - towers[a].s)) * .00052, .3, .58), strand = (s0, s1, y, out) => { // a cable from s0 to s1 whose height is y(s), with hangers down to the deck; out(s): how far it swings clear of the deck
     const n = Math.max(2, Math.ceil(Math.abs(s1 - s0) / step)); let a = null;
-    for (let i = 0; i <= n; i++) { const s = lerp(s0, s1, i / n), p = at(s); if (!seen(p)) { a = null; continue; } const mine = own(p), c = [0, 1].map(e => { const d = deckAt(p, e); return [d[0], y(s), d[2]]; }), b = { p, c, mine }; if (a && mine && inside((a.p.x + p.x) / 2, (a.p.z + p.z) / 2)) for (const e of [0, 1]) rod(a.c[e], c[e], wire, WIRE, 7); if (mine && i > 0 && i < n && inside(p.x, p.z)) for (const e of [0, 1]) { const d = deckAt(p, e); if (c[e][1] - d[1] > 1) { rod(d, c[e], .055, WIRE, 4); box([c[e][0], c[e][1] - wire - .28, c[e][2]], [c[e][0], c[e][1] + wire + .06, c[e][2]], wire * .62, WIRE); } } a = b; }
+    for (let i = 0; i <= n; i++) { const s = lerp(s0, s1, i / n), p = at(s); if (!seen(p)) { a = null; continue; } const mine = own(p), c = [0, 1].map(e => { const d = deckAt(p, e), w = width(p), o = out ? out(s) * (e ? 1 : -1) : 0; return [d[0] + w[2] * o, y(s), d[2] + w[3] * o]; }), b = { p, c, mine }; if (a && mine && inside((a.p.x + p.x) / 2, (a.p.z + p.z) / 2)) for (const e of [0, 1]) rod(a.c[e], c[e], wire, WIRE, 7); if (mine && i > 0 && i < n && inside(p.x, p.z)) for (const e of [0, 1]) { const d = deckAt(p, e); if (c[e][1] - d[1] > 2.6) { rod(d, c[e], .055, WIRE, 4); socket(p, e, d); box([c[e][0], c[e][1] - wire - .28, c[e][2]], [c[e][0], c[e][1] + wire + .06, c[e][2]], wire * .62, WIRE); } } a = b; }
   };
   for (const [i, j] of spans) { const a = towers[i], b = towers[j], low = at((a.s + b.s) / 2).h + 3, D = b.s - a.s; strand(a.s, b.s, s => { const u = (s - a.s) / D, l = lerp(a.top, b.top, u); return l - 4 * u * (1 - u) * ((a.top + b.top) / 2 - low); }); }
-  for (const [t, d] of [[towers[0], -1], [towers[towers.length - 1], 1]]) { const D = d < 0 ? t.s - first : last - t.s; if (D < 25) continue; const end = at(t.s + d * D).h; strand(t.s, t.s + d * D, s => { const u = Math.abs(s - t.s) / D; return lerp(t.top, end + .7, u) - 4 * u * (1 - u) * D * .05; });
-    const q = at(t.s + d * D), g0 = ground(q); if (inside(q.x, q.z) && own(q) && q.h - g0 > 6) { const f = (y, k, l) => [[0, -1], [1, -1], [1, 1], [0, 1]].map(([e, b]) => { const c = edge[e](q), w = width(q), a = e ? 1 : -1; return [c[0] + w[2] * a * 1.6 * k + q.tx * b * l, y, c[1] + w[3] * a * 1.6 * k + q.tz * b * l]; }); const top = q.h - (under(q) ? 10.8 : 1.6); T.quads.frustum(f(g0 - 7, 3.4, 13), f(Math.min(top, g0 + 4), 3.1, 12.4), CONC); if (top - g0 > 6) T.quads.frustum(f(g0 + 3.8, 1.6, 9), f(top, 1, 5.5), CONC); } } // the block that holds the end of the cable
+  for (const [t, d] of [[towers[0], -1], [towers[towers.length - 1], 1]]) { const D = d < 0 ? t.s - first : last - t.s; if (D < 25) continue; const end = at(t.s + d * D).h, OUT = 2.9; strand(t.s, t.s + d * D, s => { const u = Math.abs(s - t.s) / D; return lerp(t.top, end + .7, u) - 4 * u * (1 - u) * D * .05; }, s => { const u = clamp((Math.abs(s - t.s) - D + 80) / 66, 0, 1); return OUT * u * u * (3 - 2 * u); });
+    const q = at(t.s + d * D), g0 = ground(q); if (inside(q.x, q.z) && own(q) && q.h - g0 > 6) { const f = (y, k, l) => [[0, -1], [1, -1], [1, 1], [0, 1]].map(([e, b]) => { const c = edge[e](q), w = width(q), a = e ? 1 : -1; return [c[0] + w[2] * a * 1.6 * k + q.tx * b * l, y, c[1] + w[3] * a * 1.6 * k + q.tz * b * l]; }); const top = q.h - (under(q) ? 10.8 : 1.6); T.quads.frustum(f(g0 - 7, 3.4, 13), f(Math.min(top, g0 + 4), 3.1, 12.4), CONC); if (top - g0 > 6) T.quads.frustum(f(g0 + 3.8, 1.6, 9), f(top, 1, 5.5), CONC); }
+    // on it, either side of the deck, a housing the cable runs into; it slopes down to the back
+    if (inside(q.x, q.z) && own(q)) { const w = width(q), foot0 = q.h - g0 > 6 ? Math.min(q.h - (under(q) ? 10.8 : 1.6), q.h - 1.6) - 1.2 : g0 - 2; for (const e of [0, 1]) { const a = e ? 1 : -1, c = edge[e](q), V = (o, v, y) => [c[0] + w[2] * a * o + q.tx * d * v, y, c[1] + w[3] * a * o + q.tz * d * v], ring = (v0, v1, y0, y1, k) => [V(.75 - k, v0, y0), V(OUT * 2 - .35 + k, v0, y0), V(OUT * 2 - .35 + k, v1, y1), V(.75 - k, v1, y1)], lo = ring(-5.5, 13, foot0, foot0, .0), hi = ring(-3.2, 9, end + 2.5, end - 1.4, 0), R = (e ? 1 : -1) * d > 0 ? x => x : x => x.reverse(); T.quads.frustum(R(lo), R(hi), CONC); const m = V(OUT - .5 + .5, -4.4, end + .55); box([m[0] - q.tx * d * .5, m[1] - .1, m[2] - q.tz * d * .5], [m[0] + q.tx * d * 1.6, m[1] + .2, m[2] + q.tz * d * 1.6], wire + .42, GIRD); } } } // the block that holds the end of the cable
 }
 
 // Where to put the joints of a truss or girder: evenly, but always one where the bridge crosses from one map tile to the next,
@@ -164,12 +182,12 @@ function joints(ch) {
   for (let k = 1; k < cut.length; k++) { const n = Math.max(2, 2 * Math.round((cut[k] - cut[k - 1]) / 26)); for (let i = k > 1 ? 1 : 0; i <= n; i++) out.push([lerp(cut[k - 1], cut[k], i / n), i]); } return ch.joints = out;
 }
 export function bridges(T, G, box, rod = box) {
-  const { S } = T, claims = [], feet = [], free = new Uint8Array(G.nx.length), decks = new Map(), Q = 40;
+  const { S } = T, claims = [], posts = [], solids = [], feet = [], frames = [], truss = [], free = new Uint8Array(G.nx.length), decks = new Map(), Q = 40;
   const railBr = new Map(), minor = new Map(), low = new Map(), file = (m, id, hw) => { const k = Math.floor(G.nx[id] / Q) * 9973 + Math.floor(G.nz[id] / Q); (m.get(k) || m.set(k, []).get(k)).push(id, hw); };
   for (const l of G.near) if (l.br === 1) for (const id of l.n) { if (l.rank > 4) { if (!l.ramp) file(decks, id, l.hw); continue; } file(l.kind === 4 ? railBr : minor, id, l.hw); if (l.kind === 4 && G.slung[id] < 0) { file(low, id, l.hw); free[id] = 3; } }
   const inside = (x, z) => x >= 0 && z >= 0 && x < S && z < S;
   for (const ch of G.chains) {
-    if (ch.type !== 1) continue; const shape = style(ch, T), big = !shape?.known && !ch.ramp && plan(ch) || { towers: [], groups: [] }, { pts, prof, L } = ch, { towers, groups } = big, look = towers.length ? null : shape; if (!look && (ch.ramp || ch.rank < 5 || (!towers.length && !low.size))) continue; const group = ch.rank === 0 ? railBr : ch.rank < 5 ? minor : decks; const P = pts.map(p => ({ x: p.net.nx[p.id] + (p.net.x - T.x) * S, z: p.net.nz[p.id] + (p.net.y - T.y) * S, m: G.maps.get(p.net.key)?.[p.id] ?? -1 }));
+    if (ch.type !== 1 || ch.pts.some(p => { const m = G.maps.get(p.net.key)?.[p.id] ?? -1; return m >= 0 && G.gone[m]; })) continue; const shape = style(ch, T), big = !shape?.known && !ch.ramp && plan(ch) || { towers: [], groups: [] }, { pts, prof, L } = ch, { towers, groups } = big, look = towers.length ? null : shape; if (!look && (ch.ramp || ch.rank < 5 || (!towers.length && !low.size))) continue; const group = ch.rank === 0 ? railBr : ch.rank < 5 ? minor : decks; const P = pts.map(p => ({ x: p.net.nx[p.id] + (p.net.x - T.x) * S, z: p.net.nz[p.id] + (p.net.y - T.y) * S, m: G.maps.get(p.net.key)?.[p.id] ?? -1 }));
     const hung = s => groups.some(g => s > g.first && s < g.last);
     for (const t of towers) for (const q of t.parts) for (const p of pts) { claims.push({ x: q.x + (netOf(ch, q).x - T.x) * S, z: q.z + (netOf(ch, q).y - T.y) * S, r: q.r + 4, steel: t.fine || t.mid, deck: t.mid ? prof[idx(pts, t.s)] : null }); break; }
     const at = s => { s = clamp(s, 0, L); const i = Math.max(1, idx(pts, s)), a = P[i - 1], b = P[i], u = clamp((s - pts[i - 1].s) / (pts[i].s - pts[i - 1].s || 1), 0, 1), dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz), c = d > .01 ? null : P[i - 2] || P[i + 1] || b, ex = c ? (i > 1 ? b.x - c.x : c.x - a.x) : dx, ez = c ? (i > 1 ? b.z - c.z : c.z - a.z) : dz, e = Math.hypot(ex, ez) || 1, ha = a.m >= 0 ? G.nh[a.m] : prof[i - 1], hb = b.m >= 0 ? G.nh[b.m] : prof[i]; return { x: lerp(a.x, b.x, u), z: lerp(a.z, b.z, u), h: lerp(ha, hb, u), tx: ex / e, tz: ez / e, s }; };
@@ -186,14 +204,14 @@ export function bridges(T, G, box, rod = box) {
     const own = p => width(p)[0] > -hwOwn - 2; // nothing further out on the left: this chain is the leftmost
     const paint = towers.find(t => t.col)?.col, look1 = hash(Math.round((pts[0].net.x + pts[pts.length - 1].net.x) * .5) * 3.1 + Math.round((pts[0].net.y + pts[pts.length - 1].net.y) * .5) * 7.7), ground = p => T.terr(clamp(p.x, 0, S), clamp(p.z, 0, S));
     // What carries the deck: a truss with the railway inside it, or a slim box girder. Drawn by the leftmost carriageway for the whole width.
-    const ns = joints(ch); let prev = null, legs = 0;
-    for (const [s, i] of ns) {
+    const dp0 = 13, ns = joints(ch); let prev = null, legs = 0; const Z = low.size ? zones(ch, groups, stands(ch).filter(c => c.isle).map(c => c.s), s => { const q = pts[Math.min(pts.length - 1, idx(pts, s))]; return wet(q.net, q.net.nx[q.id], q.net.nz[q.id]); }) : null; if (Z) doubleDeck({ T, S, G, Z, ns, at, width, own, under, hung, inside, box, ground, low, Q, frames, truss, posts, solids, towers });
+    for (const [s, i] of ns) { if (Z && !hung(s)) { prev = null; continue; }
       const p = at(s); if (p.x < -40 || p.z < -40 || p.x > S + 40 || p.z > S + 40) { prev = null; continue; } if (!own(p)) { prev = null; continue; }
       const w = width(p), tr = under(p), hu = hung(s), y = Math.min(p.h, w[4], w[5]), at2 = (u, h) => [p.x + w[2] * u, h, p.z + w[3] * u], q = { L: w[0] + .5, R: w[1] - .5, y, tr, hu, at2, p, i };
       if (prev && inside((prev.p.x + p.x) / 2, (prev.p.z + p.z) / 2) && Math.abs(prev.L - q.L) < 3 && Math.abs(prev.R - q.R) < 3) {
         const a = prev, b = q;
         if (a.tr && b.tr) {
-          const dp = 9.3; for (const e of ['L', 'R']) { const A = h => a.at2(a[e], a.y + h), B = h => b.at2(b[e], b.y + h); box(A(-1.5), B(-1.5), .36, GIRD); box(A(-dp), B(-dp), .36, GIRD); box(B(-1.5), B(-dp), .2, GIRD); i & 1 ? box(A(-dp), B(-1.5), .25, GIRD) : box(A(-1.5), B(-dp), .25, GIRD); }
+          truss.push([p.x, p.z]); const dp = 13; for (const e of ['L', 'R']) { const A = h => a.at2(a[e], a.y + h), B = h => b.at2(b[e], b.y + h); box(A(-1.5), B(-1.5), .46, GIRD); box(A(-dp), B(-dp), .46, GIRD); box(B(-1.5), B(-dp), .26, GIRD); i & 1 ? box(A(-dp), B(-1.5), .36, GIRD) : box(A(-1.5), B(-dp), .36, GIRD); }
           box(b.at2(b.L, b.y - dp), b.at2(b.R, b.y - dp), .3, GIRD); box(b.at2(b.L, b.y - 1.7), b.at2(b.R, b.y - 1.7), .3, GIRD); box(i & 1 ? a.at2(a.L, a.y - dp) : a.at2(a.R, a.y - dp), i & 1 ? b.at2(b.R, b.y - dp) : b.at2(b.L, b.y - dp), .14, GIRD);
           T.quads.quad(a.at2(a.L, a.y - 1.32), b.at2(b.L, b.y - 1.32), b.at2(b.R, b.y - 1.32), a.at2(a.R, a.y - 1.32), [.30, .31, .32]); T.quads.quad(a.at2(a.L, a.y - .16), a.at2(a.R, a.y - .16), b.at2(b.R, b.y - .16), b.at2(b.L, b.y - .16), [.34, .34, .33]);
         } else if (a.hu || b.hu) { // box girder, wider at the top
@@ -201,7 +219,7 @@ export function bridges(T, G, box, rod = box) {
         }
       }
       // away from the cables a double-decker stands on portal frames, legs outside both decks
-      if (tr && !hu && i % 6 === 0 && i > 0 && inside(p.x, p.z)) { const g = ground(p), over = towers.some(t => Math.abs(t.s - s) < 30); if (y - g > 9 && !over) { for (const u of [q.L - .9, q.R + .9]) { { const c = at2(u, 0); if (T.blocked?.(c[0], c[2], y - 3, 1.5)) continue; } const f = (h, k) => [[-1.1, -1.3], [1.1, -1.3], [1.1, 1.3], [-1.1, 1.3]].map(([a, b]) => { const c = at2(u + a * k, h); return [c[0] + p.tx * b * k, h, c[2] + p.tz * b * k]; }); T.quads.frustum(f(g - 4, 1.35), f(y - 1.4, 1), CONC); T.quads.frustum(f(g - 4, 2.7), f(g + .8, 2.4), CONC); } if (y - g > 12) for (const h of [y - 10.4, y - 2.2]) box(at2(q.L - 1, h), at2(q.R + 1, h), .85, CONC); } }
+      if (tr && !hu && i % 6 === 0 && i > 0 && inside(p.x, p.z)) { const g = ground(p), over = towers.some(t => Math.abs(t.s - s) < 30); if (y - g > 6 && !over) { for (const u of [q.L - .9, q.R + .9]) { { const c = at2(u, 0); if (T.blocked?.(c[0], c[2], y - 3, 1.5)) continue; posts.push([c[0], c[2]]); } const f = (h, k) => [[-1.1, -1.3], [1.1, -1.3], [1.1, 1.3], [-1.1, 1.3]].map(([a, b]) => { const c = at2(u + a * k, h); return [c[0] + p.tx * b * k, h, c[2] + p.tz * b * k]; }); frames.push([p.x, p.z]); T.quads.frustum(f(g - 4, 1.35), f(y - 1.4, 1), CONC); T.quads.frustum(f(g - 4, 2.7), f(g + .8, 2.4), CONC); } if (y - g > 15) for (const h of [y - dp0 - 1, y - 2.2]) box(at2(q.L - 1, h), at2(q.R + 1, h), .85, CONC); } }
       prev = q;
     }
     for (const g of groups) suspend({ T, S, ch, feet, g, at, width, own, under, inside, box, rod, ground, paint, look: look1 });
@@ -211,7 +229,9 @@ export function bridges(T, G, box, rod = box) {
   if (slung.size) for (const l of G.near) if (l.br === 1) for (const id of l.n) { if (free[id]) continue; const u = Math.floor(G.nx[id] / Q), v = Math.floor(G.nz[id] / Q); for (let a = -1; a <= 1 && !free[id]; a++) for (let b = -1; b <= 1; b++) if ((slung.get((u + a) * 9973 + v + b) || []).some(j => Math.hypot(G.nx[j] - G.nx[id], G.nz[j] - G.nz[id]) < 26)) { free[id] = 2; break; } }
   // road decks over a slung railway stand on the shared portal frames, not on piers of their own through the tracks
   if (low.size) for (const l of G.near) if (l.br === 1 && l.rank > 3) for (const id of l.n) { const u = Math.floor(G.nx[id] / Q), v = Math.floor(G.nz[id] / Q); for (let a = -1; a <= 1 && !free[id]; a++) for (let b = -1; b <= 1; b++) if ((low.get((u + a) * 9973 + v + b) || []).some((j, k) => !(k & 1) && Math.hypot(G.nx[j] - G.nx[id], G.nz[j] - G.nz[id]) < 17)) { free[id] = 3; break; } }
-  return { claims, free, feet };
+  // only where a truss or girders of the double-decker were really drawn; anywhere else a deck gets girders and piers of its own
+  if (low.size) { const near = new Set(); for (const [x, z] of truss) { const u = Math.floor(x / 20), v = Math.floor(z / 20); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) near.add((u + a) * 9973 + v + b); } for (let i = 0; i < free.length; i++) if (free[i] === 3 && inside(G.nx[i], G.nz[i]) && !near.has(Math.floor(G.nx[i] / 20) * 9973 + Math.floor(G.nz[i] / 20))) free[i] = 0; }
+  return { claims, posts, solids, free, feet, legs: frames, truss };
 }
 const netOf = (ch, t) => ch.pts.find(p => p.net.tall?.includes(t)).net;
 function idx(pts, s) { let a = 0, b = pts.length - 1; while (a < b) { const m = (a + b) >> 1; pts[m].s < s ? a = m + 1 : b = m; } return a; }
