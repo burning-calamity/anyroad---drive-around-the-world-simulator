@@ -28,7 +28,18 @@ jobs:
       # - name: Install dependencies
       #   run: npm ci
 
-      - name: Run JavaScript file
-        env:
-          TARGET_URL: ${{ secrets.TARGET_URL }}
-        run: node "REMOVE_THIS_FILE_RIGHT_NOW.js"
+      - name: Smoke test the server
+        run: |
+          node server.mjs 5173 >server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+
+          for attempt in {1..20}; do
+            if curl --fail --silent --show-error http://127.0.0.1:5173/ >/dev/null; then
+              exit 0
+            fi
+            sleep 0.25
+          done
+
+          cat server.log
+          exit 1
