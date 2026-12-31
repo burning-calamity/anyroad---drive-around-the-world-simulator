@@ -36,7 +36,9 @@ function stands(ch) { // every place a pier could stand, along the bridge
 function leaps(ch) {
   if (ch.leaps) return ch.leaps; const { pts, L, prof: h } = ch, out = ch.leaps = [], C = stands(ch); if (!h) return out;
   const lift = s => { const i = Math.min(pts.length - 1, idx(pts, s)); return h[i] - pts[i].net.n0[pts[i].id]; }; out.isles = C.map(c => c.s);
-  for (let i = 1; i < C.length; i++) { const p = C[i - 1], q = C[i], g = q.s - p.s, isle = p.isle || q.isle; if (!p.isle && !p.on && !p.end) continue; if (g < 330 || (!isle && g < 420) || lift((p.s + q.s) / 2) < 14) continue;
+  // open water lies on both sides of a crossing; a motorway built above a city river has houses to its left and right and stands on ordinary piers
+  const open = (a, b) => { let n = 0, w = 0; for (let k = 2; k <= 8; k++) { const i = clamp(idx(pts, a + (b - a) * k / 10), 1, pts.length - 1), u = pts[i], v = pts[i - 1].net === u.net ? pts[i - 1] : pts[i + 1]?.net === u.net ? pts[i + 1] : null; if (!v) continue; const x = u.net.nx[u.id], z = u.net.nz[u.id], ex = x - v.net.nx[v.id], ez = z - v.net.nz[v.id], l = Math.hypot(ex, ez) || 1; for (const d of [-75, 75]) { const X = x - ez / l * d, Z = z + ex / l * d; if (X < 0 || Z < 0 || X > u.net.S || Z > u.net.S) continue; n++; if (wet(u.net, X, Z)) w++; } } return !n || w >= n * .4; };
+  for (let i = 1; i < C.length; i++) { const p = C[i - 1], q = C[i], g = q.s - p.s, isle = p.isle || q.isle; if (!p.isle && !p.on && !p.end) continue; if (!open(p.s, q.s)) continue; if (g < 330 || (!isle && g < 420) || lift((p.s + q.s) / 2) < 14) continue;
     if (g > 3400) { const m = Math.max(1, Math.round(g / 1000 - .7)), D = g / (m + .7), t = []; for (let k = 0; k <= m; k++) t.push(p.s + D * (.35 + k)); out.push(t); }
     else if (g > 1800) out.push([p.s + g * .2, q.s - g * .2]); else if (p.end || q.end || (!isle && g <= 760)) out.push([p.s + g * .235, q.s - g * .235]); else out.push([p.s, q.s]); }
   return out;
@@ -226,7 +228,7 @@ export function bridges(T, G, box, rod = box) {
   }
   // other decks slung from the same cables (a twin alongside) need no piers either
   const slung = new Map(); for (let i = 0; i < free.length; i++) if (free[i] === 1) { const k = Math.floor(G.nx[i] / Q) * 9973 + Math.floor(G.nz[i] / Q); (slung.get(k) || slung.set(k, []).get(k)).push(i); }
-  if (slung.size) for (const l of G.near) if (l.br === 1) for (const id of l.n) { if (free[id]) continue; const u = Math.floor(G.nx[id] / Q), v = Math.floor(G.nz[id] / Q); for (let a = -1; a <= 1 && !free[id]; a++) for (let b = -1; b <= 1; b++) if ((slung.get((u + a) * 9973 + v + b) || []).some(j => Math.hypot(G.nx[j] - G.nx[id], G.nz[j] - G.nz[id]) < 26)) { free[id] = 2; break; } }
+  if (slung.size) for (const l of G.near) if (l.br === 1) for (const id of l.n) { if (free[id]) continue; const u = Math.floor(G.nx[id] / Q), v = Math.floor(G.nz[id] / Q); for (let a = -1; a <= 1 && !free[id]; a++) for (let b = -1; b <= 1; b++) if ((slung.get((u + a) * 9973 + v + b) || []).some(j => Math.hypot(G.nx[j] - G.nx[id], G.nz[j] - G.nz[id]) < 26 && Math.abs(G.nh[j] - G.nh[id]) < 3.5)) { free[id] = 2; break; } } // at the same height: not a motorway high above an arched street bridge
   // road decks over a slung railway stand on the shared portal frames, not on piers of their own through the tracks
   if (low.size) for (const l of G.near) if (l.br === 1 && l.rank > 3) for (const id of l.n) { const u = Math.floor(G.nx[id] / Q), v = Math.floor(G.nz[id] / Q); for (let a = -1; a <= 1 && !free[id]; a++) for (let b = -1; b <= 1; b++) if ((low.get((u + a) * 9973 + v + b) || []).some((j, k) => !(k & 1) && Math.hypot(G.nx[j] - G.nx[id], G.nz[j] - G.nz[id]) < 17)) { free[id] = 3; break; } }
   // only where a truss or girders of the double-decker were really drawn; anywhere else a deck gets girders and piers of its own

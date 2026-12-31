@@ -81,6 +81,8 @@ Small rivers and canals run in walled channels, and every street, track or path 
 
 Small buildings on industrial land and in car parks are never drawn as homes: they become booths, site offices and sheds. Toll motorways have gates on their slip roads where there is room for them. Both are typical, not surveyed.
 
+Houses also follow the place they stand in: wooden townhouses with lattices in Japan and thatched ones around Shirakawa, chalets in the Alps, timber frames in Germany, stepped gables in the Netherlands, red wooden houses in Scandinavia, bungalows with a porch in America and Australia, adobe in the American Southwest, shop-houses in South-East Asia, brick lofts, multi-storey car parks and modern box houses. Garden walls, fences and the walls that hold up a road come in some twenty kinds, mixed as is usual in each region. Fourteen kinds of trees grow where they would: cedar, bamboo and cushion pines on Japanese hills, birch in the north, cypress and umbrella pine round the Mediterranean, gum trees in Australia, thorn trees in the savanna, saguaro in Arizona, willows by the water. Cherry in flower and red maples stand side by side all year. All of this is typical, not surveyed.
+
 Boats sail wherever the water is wide enough for them: thirteen kinds, from container ships and cruise liners to barges on rivers and sailing boats at their moorings. None of them follows a real timetable.
 
 ## Code
@@ -102,6 +104,7 @@ In `vendor/`: Three.js, MapLibre GL, earcut, the Draco decoder (Apache 2.0) and 
 - `src/works.js` fills the open ground of harbours and works: container stacks, quay cranes, shipyard gantries, heaps of coal and ore, pipework, stockyards, sea defence blocks, solar fields
 - `src/drives.js` joins every car park to its street with a drive, a real piece of road that kerbs, fences and trees make room for
 - `src/plots.js` leaves one building on each plot; `src/roofs.js` fits roofs to uneven outlines; `src/kinds.js` holds the types known by what they are: castles, schools, shops, fire stations, motels
+- `src/local.js` holds the houses that belong to one part of the world; `src/flora.js` says which tree grows where
 - `src/everyday.js` holds temple halls, storehouses, farmhouses, small flats with outside stairs, shops with a flat above, roadside stores, greenhouses and barns
 - `src/models.js` and `src/models-worker.js` stream measured 3D buildings; `src/plateau.js` lists where they exist
 - `src/aerial.js` reads the aerial photo: roof colours, its shift and unmapped car parks; `src/lots.js` lays out mapped car parks
@@ -122,7 +125,7 @@ In `vendor/`: Three.js, MapLibre GL, earcut, the Draco decoder (Apache 2.0) and 
 - `src/relief.js` keeps a picture of the land from above: heights, how high the shade of the mountains reaches, distance to the shore. Light, haze and sea all read it
 - `src/shade.js` is how everything is lit: one sun with soft shadows, hills and clouds in its way, and the light of the sky
 - `src/mountain.js` is the mountain detail; `src/rock.js` what the ground is made of
-- `src/skin.js` holds plates, rivets, worn edges and soot for aircraft and trains
+- `src/skin.js` holds plates, rivets, worn edges and soot for aircraft and trains, and the patterns of ten kinds of wall
 - `src/sea.js` is the water: 72 waves, mirror image, foam, wake and spray
 - `src/volume.js` marches through clouds, haze and light shafts; `src/vapour.js` is what a cloud is like from inside; `src/rain.js` is rain, snow, sand, splashes and lightning; `src/wet.js` the rings on puddles
 - `src/film.js` puts the picture together and gives it the look of film; `src/record.js` saves films; `src/gpu.js` times each part

@@ -35,7 +35,7 @@ export function tube(misc, a, b, rail, s0, walls, ix) {
     if (ix) { // where another tunnel joins from the side, no wall across its way
       const A = P(0), B = R(0), ex = B[0] - A[0], ez = B[2] - A[2], l = Math.hypot(ex, ez) || 1; let cut = false; for (const t of [.05, .35, .65, .95]) ix.each(lerp(A[0], B[0], t), lerp(A[2], B[2], t), (o, y, d) => { if (o.rail === !!rail && o.rank !== 1 && d < o.hw - .3 && Math.abs(y - lerp(a.h, b.h, t)) < 2.2 && Math.abs((o.bx - o.ax) * ex + (o.bz - o.az) * ez) / l / (Math.hypot(o.bx - o.ax, o.bz - o.az) || 1) < .985) cut = true; }); if (cut) continue; }
     misc.quad(P(-.3), R(-.3), R(.9), P(.9), KERB); misc.quad(P(.9), R(.9), R(pan), P(pan), rail ? SHELL : PANEL); misc.quad(P(pan), R(pan), R(Hb - .8), P(Ha - .8), SHELL); misc.quad(P(Ha - .8), R(Hb - .8), at(b, s * (q.o - .8), Hb), at(a, s * (p.o - .8), Ha), SHELL);
-    if (walls) walls.push([P(0)[0], P(0)[2], R(0)[0], R(0)[2], Math.min(a.h, b.h) - 1, Math.min(a.h, b.h) + 2.4]);
+    if (walls) walls.push([P(0)[0], P(0)[2], R(0)[0], R(0)[2], Math.min(a.h, b.h) - 1, Math.min(a.h + Ha, b.h + Hb)]);
   }
   const ea = [-1, 1].map((s, e) => s * (a.w[e].open ? a.w[e].o + .3 : a.w[e].o - .8)), eb = [-1, 1].map((s, e) => s * (b.w[e].open ? b.w[e].o + .3 : b.w[e].o - .8)), one = a.w[0].open || b.w[0].open, two = a.w[1].open || b.w[1].open;
   if (one !== (a.w[0].open && b.w[0].open)) { ea[0] = -a.w[0].o - .1; eb[0] = -b.w[0].o - .1; } if (two !== (a.w[1].open && b.w[1].open)) { ea[1] = a.w[1].o + .1; eb[1] = b.w[1].o + .1; }

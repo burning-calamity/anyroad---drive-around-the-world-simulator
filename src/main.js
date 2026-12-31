@@ -311,7 +311,7 @@ function drive(dt) {
   car.update(dt, inp, world); if (car.landed) { car.landed = false; sound.crash(4); camS.shake = .25; } if (car.hit) crash(car.hit);
   if (!Number.isFinite(car.pos.x + car.quat.w)) { car.quat.identity(); car.pos.set(lastGood.x, lastGood.h + 1, lastGood.z); reset(); }
   bustle(dt); sprint.update(dt, car);
-  swim = car.wet > 0 ? swim + dt : 0; if (swim > 1.6) { swim = 0; reset('Fished out of the water'); } if (car.over > 2.2) reset('Back on your wheels'); wedged = inp.throttle + inp.brake > .5 && car.speed < 1.2 && car.grounded < 3 && !car.chute ? wedged + dt : 0; if (wedged > 2.5) { wedged = 0; reset('Pulled you free'); }
+  swim = car.wet > 0 ? swim + dt : 0; if (swim > 1.6) { swim = 0; reset('Fished out of the water'); } if (car.over > 2.2) reset('Back on your wheels'); if (car.lost > .5) { car.lost = 0; reset('Back in the tunnel'); } wedged = inp.throttle + inp.brake > .5 && car.speed < 1.2 && car.grounded < 3 && !car.chute ? wedged + dt : 0; if (wedged > 2.5) { wedged = 0; reset('Pulled you free'); }
   const g = world.ground(car.pos.x, car.pos.z, car.pos.y + 60, G); if (g.ok && car.pos.y < g.h - 60 && !car.wheels.some(w => w.g.tunnel)) reset();
   const v = Math.abs(car.vf || 0); if (v > TOP[gear] * .97 && gear < 6) gear++; else if (gear > 1 && v < TOP[gear - 1] * .72) gear--; const r = clamp(.14 + .86 * v / TOP[gear], .14, 1) ; rpm = damp(rpm, car.grounded ? r : clamp(.3 + inp.throttle * .7, 0, 1), 9, dt);
   if (car.grounded === 4 && car.offroad === 0 && (good += dt) > .4) { good = 0; lastGood = { x: car.pos.x, z: car.pos.z, h: car.pos.y - car.s.com, a: yawOf(car.quat) }; }
@@ -378,7 +378,7 @@ function falling(dt) {
 }
 let peak = 0, peakT = 0; const flyers = [], PP = new THREE.Vector3();
 function weather(dt) { // clouds, the holes flown into them, and what a low pass does to the water
-  const agl = ride === 'plane' ? Math.max(0, plane.agl) : 0, low = me.pos.y - agl; if (peakT-- <= 0) { peakT = 40; peak = low; let dale = low; for (const m of [world.near, world.far]) for (const t of m.values()) if (t.group && (t.d ?? 0) < 6500) { peak = Math.max(peak, t.hmax); if (t.d < 3000) dale = Math.min(dale, Math.max(t.hmin, -20)); } sky.floor = dale; }
+  const agl = ride === 'plane' ? Math.max(0, plane.agl) : 0, low = me.pos.y - agl; if (peakT-- <= 0) { peakT = 40; peak = low; let dale = low; for (const m of [world.near, world.far]) for (const t of m.values()) if (t.group && (t.d ?? 0) < 6500) { peak = Math.max(peak, t.hmax); if (t.d < 3000 && t.hmin > -500) dale = Math.min(dale, Math.max(t.hmin, -20)); } sky.floor = Number.isFinite(dale) ? dale : null; }
   volume.weather(dt, wx, cam, me, low, peak, ride === 'plane' && agl > 120); flyers.length = 0; if (ride === 'plane' && agl > 200) flyers.push({ id: 'me', x: me.pos.x, y: me.pos.y, z: me.pos.z, r: plane.s.span, v: me.speed }); for (const p of planes.list) if (p.y - low > 250 && Math.hypot(p.x - cam.position.x, p.z - cam.position.z) < 9000) flyers.push({ id: p.uid ||= 'a' + Math.random(), x: p.x, y: p.y, z: p.z, r: 16, v: p.v }); volume.carve(dt, flyers); volume.look(cam); volume.shade(cam.position.x, cam.position.z);
   const wet = ride === 'plane' && plane.surf?.water, push = wet && !(plane.dead > 0) ? clamp(1.15 * Math.exp(-agl / 13) - .06, 0, 1) * clamp(plane.speed / 60, 0, 1) : 0; sea.wake(dt, me, push, low, boats.list, cam); if (push) spray.low(dt, me, push, low); spray.update(dt);
 }

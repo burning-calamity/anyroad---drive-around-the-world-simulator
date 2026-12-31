@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { env } from './sky.js';
 import { ground } from './rock.js';
-import { SKIN } from './skin.js';
+import { SKIN, WALLS } from './skin.js';
 import { last, TRACE } from './probe.js';
 import { WET } from './wet.js';
 
@@ -18,7 +18,7 @@ export function roadMaterial() {
     Object.assign(sh.uniforms, env, last, { uNoise, uSat });
     patch(sh, [['#include <common>', '#include <common>\nattribute vec4 aR, aJ; varying vec3 vW; varying vec4 vR, vJ;'], ['#include <begin_vertex>', '#include <begin_vertex>\nvW = (modelMatrix * vec4(position,1.)).xyz; vR = aR; vJ = aJ;']], [
       ['#include <common>', `#include <common>
-        varying vec3 vW; varying vec4 vR, vJ; uniform sampler2D uNoise; uniform float uNight, uTime, uShade, uWet; float gStud, gPud; ${FN} ${TRACE} ${WET}
+        varying vec3 vW; varying vec4 vR, vJ; uniform sampler2D uNoise; uniform float uNight, uTime, uShade, uWet; float gStud, gPud; ${FN} ${WALLS} ${TRACE} ${WET}
         float ln(float d, float w, float aa) { return clamp((w * .5 + aa * .5 - abs(d)) / aa, 0., 1.) * min(1., w / aa); }`],
       ['#include <map_fragment>', `
         float code = floor(vR.w + .5), sf = floor(code / 10. + .01), kd = code - sf * 10., ac = vR.x, al = vR.y, hw = vR.z, aa = max(fwidth(ac), .004), sh = abs(ac) - hw, al2 = max(fwidth(al), .004);
@@ -53,9 +53,9 @@ export function roadMaterial() {
         if (sh > 0. && kd < 2.5) { float on = smoothstep(0., aa, sh); vec2 fl = vec2(sh / .5, al / .5); float fv = 1. - smoothstep(.2, .7, max(fwidth(fl.x), fwidth(fl.y))); vec2 fq = fract(fl); float fj = smoothstep(0., .02, min(fq.x, 1. - fq.x)) * smoothstep(0., .02, min(fq.y, 1. - fq.y)); vec3 walk = vec3(.37, .36, .335) * (1. + g * .7) * mix(1., (.9 + .2 * hn(floor(fl) + .5)) * mix(.62, 1., fj), fv), verge = mix(vec3(.21, .2, .13), vec3(.27, .24, .17), n1.g) * (1. + g * 1.4) * (1. + (n0.r - .5) * .8 * close); float kerb = 1. - smoothstep(.12, .2, sh); vec3 kc = vec3(.46) * (1. - .3 * far * smoothstep(.02, 0., abs(mod(al, 1.) - .5) - .488));
           c = mix(c, vJ.y > .5 ? mix(walk, kc, kerb) : verge, on); gRg = mix(gRg, vJ.y > .5 ? .84 : .97, on); gHt = mix(gHt, vJ.y > .5 ? fj * .003 * fv : (n0.r - .5) * .02 * close, on); }
         if (sh > (kd == 4. ? 1.12 : vJ.y > .9 && hw > 3.2 ? 2.75 : 1.55)) gHt = 0.; // over the edge the pattern would be stretched
-        if (sh > (vJ.y > .9 && hw > 3.2 ? 3. : 1.9)) { float y = vW.y / .42, row = floor(y), bx = al / .95 + fract(row * .5) + fract(row * .37) * .4; vec2 q = vec2(fract(bx), fract(y)); float joint = smoothstep(.0, .07, min(q.x, 1. - q.x)) * smoothstep(.0, .13, min(q.y, 1. - q.y)); float s = hn(vec2(floor(bx), row) + .5); c = vec3(.35, .33, .295) * (.78 + s * .36) * mix(1., mix(.5, 1., joint), far) * (1. + g * .8); gRg = .92; gHt = (joint * .02 + n2.b * .015) * far * (1. - smoothstep(.12, .4, max(fwidth(bx), fwidth(y)))); }
-        if (vJ.y > .5 && vJ.y < .6 && kd < 2.5 && sh < 0.) { float j = abs(mod(al, 38.) - 19.), k = 1. - smoothstep(.035, .035 + al2, j), e = smoothstep(.035, .045, j) * (1. - smoothstep(.12, .12 + al2, j)); c = mix(c, vec3(.03), k * .75); c = mix(c, vec3(.34), e * .5); gRg = mix(gRg, .4, e * .7); gMt = max(gMt, e * .7); c *= 1. + .035 * step(9.5, mod(al, 19.)); }
-        if (kd == 2. && sh < 0. && open > .5) { float nl = max(1., floor((2. * hw - 1.6) / 3.4 + .5)), lw = (2. * hw - .9) / nl, t = ac + hw - .45, q = floor(t / lw + .5); vec2 e = vec2(t - q * lw, mod(al + 4.5, 13.) - 6.5); if (q > .5 && q < nl - .5) gStud = 1. - smoothstep(.055, .055 + max(aa, al2) * .7, max(abs(e.x), abs(e.y))); vec2 r = vec2(abs(ac) - hw + .16, mod(al + 4.5, 13.) - 6.5); gStud = max(gStud, (1. - smoothstep(.05, .05 + max(aa, al2) * .7, max(abs(r.x), abs(r.y)))) * .8); c = mix(c, vec3(.62), gStud * .7); gRg = mix(gRg, .2, gStud); }
+        if (sh > (vJ.y > .9 && hw > 3.2 ? 3. : 1.9)) { float st = floor(fract(vR.w) * 10.), hh, rr; c = mason(st, vec2(al, vW.y), far, st == 4. ? vec3(.33, .15, .10) : st == 2. ? vec3(.38, .375, .355) : st == 3. ? vec3(.36, .35, .33) : vec3(.35, .33, .295), hh, rr) * (1. + g * .8); c = mix(c, c * vec3(.62, .72, .45), smoothstep(.56, .74, n1.a * .6 + n4.g * .4) * .45); gRg = rr; gHt = hh + n2.b * .010 * far; } // the wall that holds the bank
+        if (vJ.y > .5 && vJ.y < .6 && kd < 2.5 && sh < 0.) { float j = abs(mod(al, 38.) - 19.), k = ln(j, .07, al2), e = ln(j - .08, .08, al2); /* no wider at a distance than it is, only fainter */ c = mix(c, vec3(.03), k * .75); c = mix(c, vec3(.34), e * .5); gRg = mix(gRg, .4, e * .7); gMt = max(gMt, e * .7); c *= 1. + .035 * step(9.5, mod(al, 19.)); }
+        if (kd == 2. && sh < 0. && open > .5) { float nl = max(1., floor((2. * hw - 1.6) / 3.4 + .5)), lw = (2. * hw - .9) / nl, t = ac + hw - .45, q = floor(t / lw + .5); vec2 e = vec2(t - q * lw, mod(al + 11., 13.) - 6.5); /* between two dashes of the lane line */ if (q > .5 && q < nl - .5) gStud = ln(e.x, .11, aa) * ln(e.y, .11, al2); vec2 r = vec2(abs(ac) - hw + .16, mod(al + 4.5, 13.) - 6.5); gStud = max(gStud, ln(r.x, .10, aa) * ln(r.y, .10, al2) * .8); c = mix(c, vec3(.62), gStud * .7); gRg = mix(gRg, .2, gStud); }
         if (uWet > .01) { // puddles gather where the road lies lowest: in dips, in the wheel tracks and along the kerb, big ones and many small ones
           float low = texture2D(uNoise, vW.xz / 13.).r * .44 + texture2D(uNoise, vW.zx / 3.7).g * .40 + n2.r * .10 + n4.a * .06, th = .690 - .10 * uPud + .05 * smoothstep(.56, .40, texture2D(uNoise, vW.zx / 83.).r); if (sh <= 0.) low += kd == 3. ? .09 * smoothstep(.45, .1, abs(abs(ac) - .8)) : wear * .018 + .055 * smoothstep(hw - 1.1, hw - .12, abs(ac)); else th += vJ.y > .5 ? .022 : -.01; if (kd == 4. || kd == 6. || sh > 1.5) th = 9.;
           float rim = smoothstep(th - .05, th, low) * step(.02, uPud); gPud = smoothstep(th, th + .030, low) * step(.02, uPud); c *= mix(1., .58, uWet * (1. - .3 * gMt)); c *= 1. - .10 * rim - .16 * gPud; gRg = mix(gRg, mix(gRg * mix(.40, .27, rim), .028, gPud), uWet); gHt *= 1. - gPud * uWet;
@@ -73,19 +73,20 @@ export function roadMaterial() {
       ['#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         if (vJ.y > .7 && kd < 3.) { float q = mod(al, 34.) - 17.; totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .74, .42) * uNight * (.62 * exp(-(q * q + ac * ac * 1.6) / 75.) + .045); }
         if (kd == 8. || kd == 7. || kd == 9. && hw > 800.) totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .90, .72) * uNight * (kd == 7. ? .20 : .30) * (.7 + .6 * n1.g); // floodlit
-        totalEmissiveRadiance += vec3(1., .96, .85) * gStud * uNight * 2.2 * exp(-dist / 55.);`]]);
+        totalEmissiveRadiance += vec3(1., .96, .85) * min(1., gStud * (1. + dist * .22)) * uNight * 2.2 * exp(-dist / 55.);`]]);
   };
   return m;
 }
 
 // Everything built beside the road. The colour's fourth number says what it is: 0 concrete, 1 painted steel, 2 masonry,
-// 3 bare metal, 4 cast iron, 5 enamel, 6 leaves. Colours above 1 are lamps, above 19 traffic lights.
+// 3 bare metal, 4 cast iron, 5 enamel, 6 leaves, 7 loose stones, 8 solar cells, 9 river water, 10 to 19 the walls of skin.js,
+// 20 boards, 21 roof tiles. Colours above 1 are lamps, above 19 traffic lights.
 export function structureMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1, metalness: 0 });
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, { uNoise, uNight: env.uNight, uTime: env.uTime, uWet: env.uWet, uPud: env.uPud, uRainy: env.uRainy, uSnowy: env.uSnowy });
     patch(sh, [['#include <common>', '#include <common>\nvarying vec3 vW, vNw;'], ['#include <begin_vertex>', '#include <begin_vertex>\nvW = (modelMatrix * vec4(position, 1.)).xyz; vNw = normal;']], [
-      ['#include <common>', `#include <common>\nvarying vec3 vW, vNw; uniform sampler2D uNoise; uniform float uNight, uTime, uWet; ${FN} ${WET}`],
+      ['#include <common>', `#include <common>\nvarying vec3 vW, vNw; uniform sampler2D uNoise; uniform float uNight, uTime, uWet; ${FN} ${WALLS} ${WET}`],
       ['#include <color_fragment>', `diffuseColor.rgb *= vColor.rgb; gRg = .9; gMt = 0.; gHt = 0.;
         if (vColor.r < 1.) { vec3 N = normalize(vNw), c = diffuseColor.rgb; float kd = floor(vColor.a + .5), dist = length(vW - cameraPosition), far = exp(-dist / 60.), up = abs(N.y); vec2 p = up > .7 ? vW.xz : vec2(dot(vW.xz, normalize(vec2(-N.z, N.x) + 1e-5)), vW.y), a = fwidth(p) + 1e-4; float px = max(a.x, a.y), side = 1. - smoothstep(.5, .8, up); // p: place on the surface in metres
           vec4 t1 = texture2D(uNoise, p / 13.), t2 = texture2D(uNoise, p / 2.3), t3 = far > .05 ? texture2D(uNoise, p / .61) : vec4(.5); float run = texture2D(uNoise, vec2(p.x / 1.9, p.y / 31.)).r; // run: what rain has washed down the face
@@ -97,6 +98,9 @@ export function structureMaterial() {
           else if (kd == 6.) { float l1 = vn(p * 7.), l2 = vn(p * 19. + 7.), l3 = hn(floor(p * 34.)), d = l1 * .5 + l2 * .5; c *= .42 + 1.05 * d + (l3 - .5) * .5 * far; c = mix(c, c * vec3(1.45, 1.22, .55), smoothstep(.5, .75, t2.r * .6 + l2 * .4) * .45); gRg = .86; gHt = (l1 * .035 + l2 * .02) * far; } // a clipped hedge
           else if (kd == 8.) { vec2 q = vW.xz / vec2(1.05, 1.62), w = fwidth(q) + 1e-4, e = min(fract(q), 1. - fract(q)), g = 1. - smoothstep(vec2(.012), vec2(.02) + w, e); vec2 q2 = q * vec2(6., 10.), w2 = fwidth(q2), e2 = min(fract(q2), 1. - fract(q2)); float fine = max(1. - smoothstep(.03, .05 + w2.x, e2.x), 1. - smoothstep(.03, .05 + w2.y, e2.y)) * (1. - smoothstep(.2, .7, max(w2.x, w2.y))); c = mix(c * (.85 + .3 * hn(floor(q))), vec3(.30, .32, .34), fine * .22); c = mix(c, vec3(.42, .43, .44), max(g.x, g.y) * .8 / (1. + 6. * max(w.x, w.y))); gRg = .13; } // solar cells in their frames
           else if (kd == 9.) { vec2 q = vW.xz + vec2(uTime * .22, uTime * .13); float w1 = vn(q * 1.7), w2 = vn(q.yx * 4.3 - uTime * .4), w3 = vn(vW.xz * .23); c *= .7 + .7 * w3; c += vec3(.012, .018, .014) * w1; gRg = mix(.05, .16, 1. - far); gHt = (w1 * .030 + w2 * .010) * far; } // the water of a small river
+          else if (kd > 9.5 && kd < 19.5) { float hh, rr; if (up > .7) c *= .82 + .3 * t2.r; else { c = mason(kd - 10., p, far, c, hh, rr); gHt = hh; gRg = rr; if (kd != 18.) c *= 1. - .22 * smoothstep(.55, .8, run); else gMt = .35; } c = mix(c, c * vec3(.72, .80, .52), smoothstep(.60, .8, t1.a * .6 + run * .4) * (kd == 18. ? 0. : .35)); }
+          else if (kd == 20.) { float b = p.x / .14, s = hn(vec2(floor(b), 5.)), f = fract(b), lod = 1. - smoothstep(.3, .9, a.x / .14), gap = smoothstep(.0, .06, min(f, 1. - f)), gr = vn(vec2(p.x * 70., p.y * 2.2 + s * 9.)); c *= mix(.92, (.80 + .36 * s) * mix(.35, 1., gap) * (.86 + .28 * gr * far), lod); c = mix(c, vec3(dot(c, vec3(.4))) * vec3(1.02, 1., .95), .35 * smoothstep(.4, .7, t1.r)); gRg = .84; gHt = (gap * .008 + gr * .0015) * lod * far; } // boards, going grey
+          else if (kd == 21.) { float r = abs(fract(p.x / .24) - .5) * 2., lod = 1. - smoothstep(.3, .9, a.x / .24); c *= mix(.95, .66 + .5 * r, lod) * (.9 + .2 * t2.r); gRg = .5; gHt = r * .02 * lod * far; }
           else if (kd == 7.) { float l1 = vn(vW.xz * 1.7), l2 = vn(vW.xz * 6.); c *= .62 + .5 * l1 + .3 * l2 * far; gRg = .97; gHt = (l1 * .12 + l2 * .05) * far; } // loose: coal, ore, gravel
           else { float lift = abs(fract(p.y / 1.8) - .5) * 1.8, form = abs(fract(p.x / 2.4) - .5) * 2.4, w = max(a.y, .002), jy = (1. - smoothstep(.006, .010 + w, .9 - lift)) / (1. + w * 25.), jx = (1. - smoothstep(.004, .008 + a.x, 1.2 - form)) / (1. + a.x * 40.); vec2 th = vec2(form - .6, lift - .45); float tie = (1. - smoothstep(.016, .024 + px * .5, length(th))) * step(px, .03); if (up > .7) jy = tie = 0.;
             c *= .80 + t1.r * .28 + (t2.b - .5) * .16 + (t3.r - .5) * .14 * far; c *= 1. - .34 * smoothstep(.48, .74, run) * side; c = mix(c, c * vec3(.80, .86, .70), smoothstep(.60, .78, t1.a) * .4); c *= 1. - .30 * max(jy, jx * side) - .5 * tie; float pit = smoothstep(.70, .78, t3.b) * far; c *= 1. - .25 * pit; gRg = .88 + .08 * t2.g; gHt = -(max(jy, jx) * .004 + tie * .012 + pit * .002) * far; }
