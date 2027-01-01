@@ -49,6 +49,7 @@ function readGeom(r) {
       if (op === 1) parts.push(cur = [x, y]); else cur.push(x, y);
     }
   }
+  for (let i = 0; i < parts.length; i++) parts[i] = parts[i].slice(); // a list that has grown keeps half as much again in reserve: with the outlines of a hundred thousand houses that adds up
   return parts;
 }
 

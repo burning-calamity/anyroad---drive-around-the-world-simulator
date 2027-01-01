@@ -23,9 +23,11 @@ const MAX = 64, GAP = .5, TURNS = /head$|^rail$|^oldtram$/; // these face outwar
 
 export class Trains {
   constructor(scene, world) { this.w = world; this.scene = scene; this.l = new Lanes(world, true); this.list = []; this.on = true; this.t = 0; this.beat = 0; this.haz = []; this.me = null; this.mat = stockMaterial(); this.im = {}; this.puff = null; }
-  mesh(k) { return this.im[k] ||= (() => { const m = new THREE.InstancedMesh(STOCK[k][1](), this.mat, MAX); m.count = 0; m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.setColorAt(0, new THREE.Color(1, 1, 1)); this.scene.add(m); return m; })(); }
+  mesh(k) { return this.im[k] ||= (() => { const m = new THREE.InstancedMesh(STOCK[k][1](), this.mat, MAX); m.count = 0; m.frustumCulled = false; m.userData.cave = true; m.castShadow = m.receiveShadow = true; m.setColorAt(0, new THREE.Color(1, 1, 1)); this.scene.add(m); return m; })(); }
   setOrigin(lat, lon) { this.laid(null); this.list = []; this.haz = []; this.t = 0; this.me = null; this.l.setOrigin(lat, lon); this.where = region(lat, lon); }
-  addTile(t) { this.l.addTile(t); t.track = 0; for (const p of t.paths) if (p.kind === 4 && !p.sv) t.track += p.n; }
+  addTile(t) { this.l.addTile(t); t.track = 0; for (const p of t.paths) if (p.kind === 4 && !p.sv && !p.deep) t.track += p.n; }
+  // A tile has got its metro: index its tracks anew
+  dug(t) { this.l.dropTile(t); this.l.addTile(t); }
   dropTile(t) { this.l.dropTile(t); }
   // Put a train together with its tail at cursor c and draw it forward until all of it is on the track
   build(kind, c, cars = KINDS[kind][0](), colour) {
@@ -33,7 +35,7 @@ export class Trains {
     cars.forEach((k, i) => { const L = STOCK[k][0]; T.cars.push({ k, m: back + L / 2, L, flip: i > 0 && i === cars.length - 1 && TURNS.test(k), col: mixed && !/loco|diesel/.test(k) ? new THREE.Color(any(cols)) : T.col }); back += L + GAP; }); this.mark(T); return this.run(T, len + 4) ? T : null;
   }
   spawn(px, pz, fresh, reach = 1500) {
-    const ts = [...this.w.near.values()].filter(t => t.state === 3 && t.track); if (!ts.length) return; const t = ts[Math.random() * ts.length | 0], P = t.paths.filter(p => p.kind === 4 && !p.sv && p.n > 2); if (!P.length) return; const p = P[Math.random() * P.length | 0], i = Math.random() * (p.n - 1) | 0;
+    const ts = [...this.w.near.values()].filter(t => t.state === 3 && t.track); if (!ts.length) return; const t = ts[Math.random() * ts.length | 0], P = t.paths.filter(p => p.kind === 4 && !p.sv && p.n > 2 && (this.deep ? p.sub === 2 : !p.deep)); if (!P.length) return; const p = P[Math.random() * P.length | 0], i = Math.random() * (p.n - 1) | 0;
     let c = this.l.seg({ t, p, dir: Math.random() < .5 ? 1 : -1, i, u: 0 }); const q = this.l.at(c), d = Math.hypot(q.x - px, q.z - pz); if (d < (fresh ? 90 : 420) || d > reach) return;
     // on double track keep to the side people here drive on
     for (const g of [4, 5.5, 3.2]) { const s = this.l.left ? -1 : 1, o = this.l.locate(q.x - q.dz * s * g, q.z + q.dx * s * g, q.h, Math.atan2(q.dx, q.dz), .4, true); if (o && Math.abs(this.l.offset(o, q.x, q.z)) > 2) { c = this.l.seg({ t, p, dir: -c.dir, i: p.n - 2 - i, u: 0 }); break; } }
@@ -75,11 +77,11 @@ export class Trains {
     for (let s = 0; s <= D; s += S) {
       if (s >= over) { over = 1e9; const b = this.beside(c, T.over.side, 11); if (b) c = b; } const q = L.at(c); q.s = s; P.push(q); const n = P.length;
       if (n > 6 && !T.over) { const a = P[n - 7], b = P[n - 4], ax = b.x - a.x, az = b.z - a.z, bx = q.x - b.x, bz = q.z - b.z, k = Math.abs(Math.atan2(ax * bz - az * bx, ax * bx + az * bz)) / 36; if (k > 1e-4) { const u = Math.max(tram ? 4 : 7, Math.sqrt(1.25 / k)); if (b.s < 60) r.limit = Math.min(r.limit, u); const now = Math.sqrt(u * u + 2 * dec * Math.max(0, b.s - 24)); if (now < r.v) { r.v = now; r.bendAt = b.s; r.bend = u; } } }
-      for (const e of c.t.stations || []) { if (tram ? e[3] !== 'tram_stop' : T.c.p.sub === 2 ? /tram|bus|halt/.test(e[3]) : !/^(station|halt)$/.test(e[3])) continue; const dx = e[0] + c.t.X - q.x, dz = e[1] + c.t.Zz - q.z, d = Math.hypot(dx, dz); if (d > (tram ? 30 : 55)) continue; const k = e[2] || e[0] + ',' + e[1], o = st.get(k); if (!o || d < o.d) st.set(k, { d, s: s + dx * q.dx + dz * q.dz, name: e[2], k, x: q.x, z: q.z }); }
+      for (const e of c.t.stations || []) { if (tram ? e[3] !== 'tram_stop' : c.p.deep || c.p.sub === 2 && c.p.br === 2 && c.t.cave?.group ? e[3] !== 'metro' || Math.abs(e[4] - q.h) > 5 : T.c.p.sub === 2 ? /tram|bus|halt|metro/.test(e[3]) : !/^(station|halt)$/.test(e[3])) continue; const dx = e[0] + c.t.X - q.x, dz = e[1] + c.t.Zz - q.z, d = Math.hypot(dx, dz); if (d > (tram ? 30 : e[3] === 'metro' ? 34 + T.len * .5 : 55)) continue; const k = e[2] || e[0] + ',' + e[1], o = st.get(k); if (!o || d < o.d) st.set(k, { d, s: s + dx * q.dx + dz * q.dz, name: e[2], k, x: q.x, z: q.z }); }
       if (r.gap === Infinity) for (const o of others) { const h = o.trail, m = h[h.length >> 1]; if (Math.abs(m.x - q.x) > o.len + 20 || Math.abs(m.z - q.z) > o.len + 20) continue; for (let i = 0; i < h.length; i += 3) if (Math.abs(h[i].x - q.x) < 8 && Math.abs(h[i].z - q.z) < 8 && Math.abs(h[i].h - q.h) < 3 && this.fouls(h[i], q)) { const cs = h[i].dx * q.dx + h[i].dz * q.dz; r.gap = s; r.vo = Math.max(0, o.v * cs); r.who = o; r.meets = cs < 0; break; } }
       if (!L.advance(c, S, 'main', 0)) { r.end = s + c.len - c.u; break; }
     }
-    for (const e of [...st.values()].sort((a, b) => a.s - b.s)) { const at = e.s + Math.min(tram ? T.len * .4 : 90, T.len * .5); if (T.stops.has(e.k) || at < -12) continue; e.at = Math.min(at, r.end - 6); r.stop = e; break; } if (T.nav) { const n = T.nav.ahead(P, T.len, r.end); if (!T.nav.all || n && (!r.stop || r.stop.at > n.at - 260)) r.stop = n; } return r;
+    for (const e of [...st.values()].sort((a, b) => a.s - b.s)) { const at = e.s + Math.min(tram ? T.len * .4 : 90, T.len * .5); if (T.stops.has(e.k) || at < -12) continue; e.at = Math.min(at, r.end - 6); r.stop = e; break; } if (T.nav) { const n = T.nav.ahead(P, T.len, r.end); if (n && T.c.p.sub === 2) { const e = [...st.values()].find(e => e.name && e.name === n.name) || [...st.values()].find(e => Math.abs(e.s - n.s) < 130); if (e) { n.s = e.s; n.at = Math.min(e.s + Math.min(90, T.len * .5), r.end - 6); } } /* the platform, not where the map has the name */ if (!T.nav.all || n && (!r.stop || r.stop.at > n.at - 260)) r.stop = n; } return r;
   }
   update(dt, car, onHit) {
     const px = car.pos.x, pz = car.pos.z, far = car.fly ? 2600 : 2100; this.t += dt; this.beat++; let track = 0; if (this.on) { for (const t of this.w.near.values()) if (t.state === 3) track += t.track || 0; const want = Math.min(car.fly ? 10 : 7, track / 260 + (track > 20 ? 1 : 0)) + (this.me ? 1 : 0); if (this.list.length < want && (this.t < 3 || this.beat % 20 === 0)) for (let i = 0; i < 4; i++) this.spawn(px, pz, this.t < 3 && !this.me, car.fly ? 2400 : 1500); }

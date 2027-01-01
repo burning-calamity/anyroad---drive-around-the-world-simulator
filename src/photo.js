@@ -7,11 +7,14 @@ export const photo = { uPh: { value: null }, uPv: { value: null }, uPg: { value:
 
 export class Photo {
   constructor(renderer, world) {
-    this.r = renderer; this.w = world; this.cells = Array.from({ length: N * N }, () => ({ key: '', v: 0, to: 0 })); this.busy = 0; this.ready = []; this.gen = 0; this.none = new Set(); this.on = false;
+    this.r = renderer; this.w = world; this.cells = Array.from({ length: N * N }, () => ({ key: '', v: 0, to: 0 })); this.busy = 0; this.ready = []; this.fresh = []; this.gen = 0; this.none = new Set(); this.on = false;
     this.val = new Uint8Array(N * N); const v = new THREE.DataTexture(this.val, N, N, THREE.RedFormat); v.unpackAlignment = 1; v.needsUpdate = true; photo.uPv.value = v; const blank = new THREE.DataTexture(new Uint8Array(4), 1, 1); blank.needsUpdate = true; photo.uPh.value = blank;
   }
   make() { const t = this.t = new THREE.DataTexture(new Uint8Array(N * N * PX * PX * 4), N * PX, N * PX); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; this.r.initTexture(t); photo.uPh.value = t; }
-  reset() { this.gen++; this.sh = null; for (const c of this.cells) { c.key = ''; c.v = c.to = 0; } this.val.fill(0); photo.uPv.value.needsUpdate = true; this.ready = []; }
+  put(bmp, x, y) { // three.js would do it too, but asks the graphics card five questions each time and waits for the answers
+    const r = this.r, g = r.getContext(); r.state.bindTexture(g.TEXTURE_2D, r.properties.get(this.t).__webglTexture); g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL, false); g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); g.pixelStorei(g.UNPACK_ALIGNMENT, 4); g.texSubImage2D(g.TEXTURE_2D, 0, x, y, g.RGBA, g.UNSIGNED_BYTE, bmp); r.state.unbindTexture();
+  }
+  reset() { this.fresh = []; this.gen++; this.sh = null; for (const c of this.cells) { c.key = ''; c.v = c.to = 0; } this.val.fill(0); photo.uPv.value.needsUpdate = true; this.ready = []; }
   async fetch(z, x, y) { try { const r = await fetch(`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}?blankTile=false`); return r.ok ? r.blob() : null; } catch { return null; } } // where no photo exists the server's refusal looks like a network error
   async load(c, x, y, key, gen) {
     this.busy++; try {
@@ -28,8 +31,8 @@ export class Photo {
     const bx = Math.round(cx) - N / 2, bz = Math.round(cz) - N / 2, now = performance.now(); let want = null, wd = speed > 60 ? 2.6 : 5;
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const tx = bx + i, tz = bz + j, c = this.cells[wrap(tz, N) * N + wrap(tx, N)], key = tx + '/' + tz; if (c.key !== key) { if (c.key) { c.key = ''; c.v = c.to = 0; } const d = Math.hypot(tx + .5 - cx, tz + .5 - cz); if (d < wd && !(c.retry > now)) { wd = d; want = [c, tx, tz, key]; } } }
     if (want && this.busy < 6) { const [c, tx, tz, key] = want; c.key = key; this.load(c, wrap(tx, n), tz, key, this.gen); }
-    const up = this.ready.shift(); if (up) { const [c, key, bmp] = up, i = this.cells.indexOf(c); if (c.key === key) { const s = new THREE.Texture(bmp); s.flipY = false; s.colorSpace = THREE.SRGBColorSpace; s.generateMipmaps = false; s.minFilter = THREE.LinearFilter; s.needsUpdate = true; this.r.copyTextureToTexture(s, this.t, null, V.set(i % N * PX, Math.floor(i / N) * PX)); s.dispose(); c.to = 1; } bmp.close(); }
+    const up = this.ready.shift(); if (up) { const [c, key, bmp] = up, i = this.cells.indexOf(c); if (c.key === key) { this.put(bmp, i % N * PX, Math.floor(i / N) * PX); this.fresh.push(c); } bmp.close(); }
+    if (this.fresh.length && (this.fresh.length > 7 || !this.ready.length)) { const g = this.r.getContext(); this.r.state.bindTexture(g.TEXTURE_2D, this.r.properties.get(this.t).__webglTexture); g.generateMipmap(g.TEXTURE_2D); this.r.state.unbindTexture(); for (const c of this.fresh) if (c.key) c.to = 1; this.fresh = []; } // the smaller copies once for several photos, not for each
     let ch = false; for (let i = 0; i < N * N; i++) { const c = this.cells[i]; if (c.v < c.to) c.v = Math.min(c.to, c.v + dt * 2.5); const v = Math.round(c.v * 255); if (v !== this.val[i]) { this.val[i] = v; ch = true; } } if (ch) photo.uPv.value.needsUpdate = true;
   }
 }
-const V = new THREE.Vector2();

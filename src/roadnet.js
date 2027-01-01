@@ -12,6 +12,7 @@ import { settle, roof, part } from './levels.js';
 import { elevate } from './elevated.js';
 import { meet } from './seam.js';
 import { wideWater, wetShare, real } from './bridge.js';
+import { metroDepth } from './metro.js';
 
 export const EXT = 4096;
 export const DECK2 = 11; // how far a railway deck hangs below the road deck it shares a bridge with
@@ -47,7 +48,7 @@ export function collectLines(vt, S = 1900) {
   }
   // the airport's own roads that cross a runway or a taxiway are not for the public either
   const U = S / 4096, air = lines.filter(l => l.aero); if (air.length) for (const l of lines) { if (l.aero || l.kind > 3 || l.rank > 2 || l.br) continue; let hit = false; for (let i = 0; i + 3 < l.g.length && !hit; i += 2) { const ax = l.g[i], ay = l.g[i + 1], ex = l.g[i + 2] - ax, ey = l.g[i + 3] - ay, n = Math.max(1, Math.ceil(Math.hypot(ex, ey) * U / 15)); for (let k = 0; k <= n && !hit; k++) { const x = ax + ex * k / n, y = ay + ey * k / n; for (const a of air) { const R = (a.kind === 5 ? 45 : 13) / U; for (let j = 0; j + 3 < a.g.length && !hit; j += 2) { const px = a.g[j], py = a.g[j + 1], qx = a.g[j + 2] - px, qy = a.g[j + 3] - py, t = Math.max(0, Math.min(1, ((x - px) * qx + (y - py) * qy) / (qx * qx + qy * qy || 1))); if (Math.hypot(x - px - qx * t, y - py - qy * t) < R) hit = true; } if (hit) break; } } } if (hit) l.rank = .8; }
-  weld(lines, U); switches(lines, U); return { lines: fords(daylight(lines), vt, U).lines, paint };
+  weld(lines, U); switches(lines, U); const up = daylight(lines), kept = new Set(up); return { lines: fords(up, vt, U).lines, paint, deep: lines.filter(l => !kept.has(l)) }; // the deep ones are metro lines that stay below ground here: metro.js
 }
 
 // The map often leaves out the last few metres of a siding, the ones with the switch in them: it stops three metres beside the
@@ -105,8 +106,8 @@ function stance(ch) {
   for (let i = 0; i < n; i++) { while (pts[lo].s < pts[i].s - 260) lo++; const v = []; for (let j = lo; j < n && pts[j].s < pts[i].s + 260; j++) v.push(pts[j].net.up?.[pts[j].id] || 0); v.sort((a, b) => a - b); let u = v[Math.floor(v.length * .68)] || 0; if (u < 7) u = 0; u = Math.min(u, 74); const base = two[i] ? 8 + (rail ? 0 : DECK2) : rail ? 8 : ch.rank > 6 ? 10 : 7.5; w[i] = Math.max(base, u - (two[i] && rail ? DECK2 : 0)); hi = Math.max(hi, w[i]); } void hi; return ch.want = w;
 }
 export function makeNet(T, vt) {
-  const { S, demAt } = T, U = S / EXT, { lines, paint } = collectLines(vt, S); fitStreets(lines, vt, U);
-  const nx = [], nz = [], n0 = [], seen = new Map(), net = { x: T.x, y: T.y, key: T.x + '/' + T.y, S, paint, lines: [], border: [[], [], [], []], side: new Map(), inc: new Map() };
+  const { S, demAt } = T, U = S / EXT, { lines, paint, deep } = collectLines(vt, S); fitStreets(lines, vt, U);
+  const nx = [], nz = [], n0 = [], seen = new Map(), net = { x: T.x, y: T.y, key: T.x + '/' + T.y, S, paint, deep, lines: [], border: [[], [], [], []], side: new Map(), inc: new Map() };
   const node = (x, z) => { nx.push(x); nz.push(z); n0.push(demAt(x, z)); return nx.length - 1; };
   const vertex = (px, py, L) => { // shared point: a real map vertex, or a cut on the tile edge
     const k = Math.round(px * 8) + ',' + Math.round(py * 8); let id = seen.get(k);
@@ -241,29 +242,33 @@ async function chainFor(netAt, net, l, seg) {
   const type = l.br, limit = type === 2 ? l.sub === 2 ? 700 : rail(l) && net.relief < 70 ? 2200 : 14000 : 5200, len0 = l.s[seg + 1] - l.s[seg], back = [], fwd = [], marks = [];
   const b = await walk(netAt, { net, l, i: seg + 1, d: -1 }, type, limit, (n, id, s, ln, sg) => { back.push([n, id, len0 - s]); if (ln) marks.push([n, ln, sg, s]); });
   const f = await walk(netAt, { net, l, i: seg, d: 1 }, type, limit, (n, id, s, ln, sg) => { fwd.push([n, id, s]); if (ln) marks.push([n, ln, sg, s]); });
-  const s0 = back[back.length - 1][2], pts = [...back.reverse(), ...fwd].map(([n, id, s]) => ({ net: n, id, s: s - s0 })), ch = { type, pts, L: pts[pts.length - 1].s, a: b, b: f, rank: l.rank, rail: l.kind === 4 && !l.tram, ramp: l.ramp, g: l.g, layer: l.layer, index: new Map(), prof: null };
+  const s0 = back[back.length - 1][2], pts = [...back.reverse(), ...fwd].map(([n, id, s]) => ({ net: n, id, s: s - s0 })), ch = { type, pts, L: pts[pts.length - 1].s, a: b, b: f, rank: l.rank, sub: l.sub, rail: l.kind === 4 && !l.tram, ramp: l.ramp, g: l.g, layer: l.layer, index: new Map(), prof: null, nets: new Set(pts.map(p => p.net)) };
   pts.forEach((p, i) => ch.index.set(p.net.key + ':' + p.id, i)); const whole = b.kind !== 'far' && f.kind !== 'far';
   // A chain seen from end to end is the same for every tile. One too long for that is cut off some way out on either side, so each
   // tile keeps its own and only the one: two of them would draw the same stretch of bridge twice
   const mine = netAt.mine ||= new Map(); for (const [n, ln, sg, s] of marks) if (whole || s < limit - 600) { const m = whole ? n.chains : mine.get(n) || mine.set(n, new Map()).get(n), k = ln.li * 65536 + sg; if (!m.has(k)) m.set(k, ch); } return ch;
 }
 async function endHeight(netAt, e, ch, depth) {
-  const t = e.net.n0[e.id], up = ch.type === 1; if (e.kind === 'far') return t + (up ? 8 : -10);
+  const t = e.net.n0[e.id], up = ch.type === 1, sub = e.l.sub === 2; if (e.kind === 'far') return t + (up ? 8 : sub ? -metroDepth(e.l.layer) : -10);
   if (e.kind === 'join') { // runs into the side of another bridge or tunnel
     if (depth < 3) for (const h of halves(e.net, e.id)) { if (h.l.br !== ch.type || (h.l === e.l && h.i === e.i)) continue; if (!partner(e.net, e.id, h.l, h.i, h.d, ch.type)) continue; const c2 = await chainFor(netAt, e.net, h.l, h.d > 0 ? h.i : h.i - 1), p = await profile(netAt, c2, depth + 1), k = c2.index.get(e.net.key + ':' + e.id); if (k !== undefined) return p[k]; }
     return t + (up ? 6 : -8);
   }
   // Runs back to ground level. Elevation data sags at the lip of a valley and bulges over a tunnel mouth, so take
   // the height from the road leading up to it, as steep as that road could plausibly be.
-  if (!up && !halves(e.net, e.id).some(h => h.l.br !== 2 && rail(h.l) === rail(e.l))) return t - 11; // an underground terminus, or a line that is not followed any further: it does not come up
+  if (!up && !halves(e.net, e.id).some(h => h.l.br !== 2 && rail(h.l) === rail(e.l))) return t - (sub ? metroDepth(e.l.layer) : 11); // an underground terminus, or a line that is not followed any further: it does not come up
   let best = t, go = null, bs = -.3; const v = dirOf(e.net, e.l, e.i, -e.d);
   for (const h of halves(e.net, e.id)) { if (h.l.br || rail(h.l) !== rail(e.l)) continue; const q = dirOf(e.net, h.l, h.i, h.d), s = -(q[0] * v[0] + q[1] * v[1]); if (s > bs) { bs = s; go = h; } }
   if (go) await walk(netAt, { net: e.net, ...go }, 0, 340, (n, id, s) => { const h = n.n0[id]; best = up ? Math.max(best, h - ch.g * s) : Math.min(best, h + ch.g * s); });
   return up ? Math.min(best, t + 30) : Math.max(best, t - 30);
 }
+// Where metro lines that see daylight somewhere on a tile leave it below ground: x, z on that tile, and the height
+export async function metroEnds(netAt, net) {
+  const o = []; for (const b of net.border) for (const [, id, L] of b) { if (L.sub !== 2 || L.br !== 2) continue; for (const { l, i } of net.inc.get(id) || []) { if (l.sub !== 2 || l.br !== 2 || i && i < l.n.length - 1) continue; const ch = await chainFor(netAt, net, l, i ? i - 1 : 0), h = await profile(netAt, ch), k = ch.index.get(net.key + ':' + id); if (k !== undefined) o.push([net.nx[id], net.nz[id], h[k]]); break; } } return o;
+}
 async function profile(netAt, ch, depth = 0) { // height at every point of the chain
   if (ch.profs?.[depth]) return ch.profs[depth]; // kept per depth, so the answer never depends on which bridge was asked about first
-  const { pts, L } = ch, hA = await endHeight(netAt, ch.a, ch, depth), hB = await endHeight(netAt, ch.b, ch, depth), farA = ch.a.kind === 'far', farB = ch.b.kind === 'far', n = pts.length, h = new Float64Array(n), line = s => lerp(hA, hB, L ? s / L : 0);
+  const { pts, L } = ch; let hA = await endHeight(netAt, ch.a, ch, depth), hB = await endHeight(netAt, ch.b, ch, depth); if (ch.type === 2 && ch.a.l.sub === 2) { if (hA > hB) hB = Math.max(hB, hA - .07 * L); else hA = Math.max(hA, hB - .07 * L); } /* a metro line dives no more steeply than that; the tile next door asks how far it got */ const farA = ch.a.kind === 'far', farB = ch.b.kind === 'far', n = pts.length, h = new Float64Array(n), line = s => lerp(hA, hB, L ? s / L : 0);
   if (ch.type === 2) { const a = farA && !farB ? hB : hA, b = farB && !farA ? hA : hB; for (let i = 0; i < n; i++) { const s = pts[i].s; h[i] = lerp(a, b, L ? s / L : 0) - Math.min(9, Math.max(0, Math.min(s, L - s) - 6) * .08); }
     if (L > 220) { // and always below the ground or the water above it, diving no more steeply than it must
       const cap = pts.map((p, i) => { const e = Math.min(farA ? 1e9 : p.s, farB ? 1e9 : L - p.s); return e > 90 ? p.net.n0[p.id] - 6.5 : 1e9; }); let g = .06; for (let i = 0; i < n; i++) if (cap[i] < 1e8) { if (!farA) g = Math.max(g, (hA - cap[i]) / Math.max(1, pts[i].s)); if (!farB) g = Math.max(g, (hB - cap[i]) / Math.max(1, L - pts[i].s)); } g = Math.min(g * 1.03, .16);
@@ -409,6 +414,9 @@ export async function buildRoadGraph(T, netAt) {
     if (want.size) { const best = new Map(), hp = new Heap(); for (const [i, v] of want) { best.set(i, [0, v]); hp.push(0, i); } while (hp.a.length) { const [e, i] = hp.pop(), b = best.get(i); if (e > b[0]) continue; const a = E[i]; for (let j = 0; j < a.length; j += 4) { const o = a[j], v = e + a[j + 1]; if (v < 400 && (!covered[o] || track[o]) && !(best.get(o)?.[0] <= v)) { best.set(o, [v, b[1]]); hp.push(v, o); } } } const add = new Map(); for (const [i, [e, v]] of best) add.set(i, v * (1 - sstep(0, 400, e)));
       for (let it = 0; it < 6; it++) { const c = new Map(add); for (const [i] of add) { const a = E[i]; let s = 0, n = 0; for (let j = 0; j < a.length; j += 4) if (c.has(a[j])) { s += c.get(a[j]); n++; } if (n > 1) add.set(i, (c.get(i) + s / n) / 2); } } for (const [i, v] of add) nh[i] += v; } }
   meet({ lines, nx, nz, nh, N, E, rim }, T.pins, () => { stat.finish(); even(true, .5); }); part({ nx, nz, nh, N, covered, geo: net2.geo, rim }); roof({ lines, nx, nz, nh, n0, deck, covered, N });
+  // A metro line leaves the tile at the depth its chain says, whatever was evened out since: next door it goes on from there, and that tile
+  // may have been dug long before this one
+  for (const ch of done) { if (ch.type !== 2 || ch.sub !== 2 || !ch.prof) continue; for (const e of [ch.a, ch.b]) { if (!e.net.side.has(e.id)) continue; const m = maps.get(e.net.key)?.[e.id], k = ch.index.get(e.net.key + ':' + e.id); if (!(m >= 0) || k === undefined) continue; const dh = ch.prof[k] - nh[m]; if (Math.abs(dh) < .02) continue; const d = new Map([[m, 0]]), q = [m]; for (let p = 0; p < q.length; p++) { const i = q[p], a = E[i]; for (let j = 0; j < a.length; j += 4) { const v = d.get(i) + a[j + 1]; if (v < 110 && deck[a[j]] === 2 && !(d.get(a[j]) <= v)) { d.set(a[j], v); q.push(a[j]); } } } for (const [i, v] of d) nh[i] += dh * (1 - sstep(0, 110, v)); } }
   // A drive or a siding that comes to an end up in the air leads to nothing: take it away, back to where it leaves the road or
   // touches the ground. One that runs into a building is the way to its car park and stays
   const gone = new Uint8Array(N), next = i => { const o = []; for (let j = 0; j < E[i].length; j += 4) if (!gone[E[i][j]] && !o.includes(E[i][j])) o.push(E[i][j]); return o; }, sort = new Uint8Array(N); for (const l of lines) { const s = l.kind === 4 ? l.sv && !l.tram ? 1 : 2 : l.rank < 4 && !l.aero ? 1 : 2; for (const i of l.n) sort[i] = Math.max(sort[i], s); }
