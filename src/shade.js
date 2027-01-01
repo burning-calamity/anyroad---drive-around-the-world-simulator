@@ -6,6 +6,7 @@ import { relief, TOP } from './relief.js';
 import { U } from './gpu.js';
 
 export const lit = {
+  uCave: U(new THREE.Vector4(.6, .58, .55, 0)), // the even light of lamps below ground, and how far it has taken the place of sun and sky
   uMir: U(0), uHazeK: U(1 / 26000), // 1 while the mirror image in the water is drawn (or when there is no haze pass): a plain haze is mixed in then
   uCSh: U(null), uCShO: U(new THREE.Vector4(0, 0, 0, 0)), uSunS: U(new THREE.Vector4(0, 0, 1e5, 2e5)), // shadow of the clouds: picture, where it lies and how strong, slant of the sun and height of the clouds
   uShK: U(new THREE.Vector4(6, 3, 0, 0)), // turns depth in the two shadow maps into width of half-shadow
@@ -18,7 +19,7 @@ C.fog_fragment = `#ifdef USE_FOG
 #endif`;
 C.lights_pars_begin += `
   ${TOP}
-  uniform sampler2D uCSh; uniform vec4 uCShO, uSunS;
+  uniform sampler2D uCSh; uniform vec4 uCShO, uSunS, uCave;
   // how much of the sun (x) and of the open sky (y) reaches w past mountains and clouds
   #ifdef LAND_KNOWN
   #define LAND float f = gLandF; vec4 l = gLand;
@@ -40,7 +41,7 @@ C.shadowmap_pars_fragment += `
 #endif`;
 // Two shadow maps for the one sun: a sharp one round the player and a wide one for the rest of the view. The second light
 // only exists to own that second map; it is black.
-swap('lights_fragment_begin', '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )', `vec3 wLit = cameraPosition + ( vec4( - vViewPosition, 0. ) * viewMatrix ).xyz; vec2 gLit = lightAt( wLit );
+swap('lights_fragment_begin', '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )', `vec3 wLit = cameraPosition + ( vec4( - vViewPosition, 0. ) * viewMatrix ).xyz; vec2 gLit = uCave.w < 1. ? lightAt( wLit ) : vec2( 0. ); gLit.x *= 1. - uCave.w;
 #if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )`);
 swap('lights_fragment_begin', '#if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS )', `#if UNROLLED_LOOP_INDEX == 0
 		directLight.color *= gLit.x;
@@ -64,7 +65,7 @@ swap('lights_fragment_begin', `RE_Direct( directLight, geometryPosition, geometr
 #if ( NUM_RECT_AREA_LIGHTS`);
 // The sky lights every material the same way, whether it can mirror or not; only the mirroring comes from the environment map
 swap('lights_fragment_maps', 'iblIrradiance += getIBLIrradiance( geometryNormal );', '');
-C.lights_fragment_maps = '#if defined( RE_IndirectDiffuse )\n\tirradiance *= gLit.y;\n#endif\n' + C.lights_fragment_maps + '\n#if defined( RE_IndirectSpecular )\n\tradiance *= mix( gLit.y, 1., .3 ); clearcoatRadiance *= mix( gLit.y, 1., .3 );\n#endif';
+C.lights_fragment_maps = '#if defined( RE_IndirectDiffuse )\n\tirradiance = mix( irradiance * gLit.y, uCave.rgb * 3.14159, uCave.w );\n#endif\n' + C.lights_fragment_maps + '\n#if defined( RE_IndirectSpecular )\n\tradiance = mix( radiance * mix( gLit.y, 1., .3 ), uCave.rgb * .4, uCave.w ); clearcoatRadiance = mix( clearcoatRadiance * mix( gLit.y, 1., .3 ), uCave.rgb * .4, uCave.w );\n#endif';
 
 // Every material gets these values, on top of whatever it adds itself
 const P = THREE.Material.prototype, hook = function (sh, r) { if (!this.isShaderMaterial) Object.assign(sh.uniforms, lit, relief); this._own?.call(this, sh, r); };

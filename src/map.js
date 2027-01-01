@@ -1,5 +1,6 @@
 /* global maplibregl */
-export const SPOTS = { car: [
+export const SPOTS = {
+  metro: [['Paris', 'White tiles under the Opéra', 48.8706, 2.3324], ['London', 'The Tube at Oxford Circus', 51.5154, -.1410], ['New York', 'Subway at Grand Central', 40.7527, -73.9772], ['Moscow', 'Marble halls by the Kremlin', 55.7565, 37.6150], ['Tokyo', 'Ginza, the oldest line in Asia', 35.6717, 139.7640], ['Stockholm', 'Stations cut in the rock', 59.3312, 18.0593], ['Washington', 'The great coffered vaults', 38.9033, -77.0280], ['Madrid', 'Three lines meet at Sol', 40.4169, -3.7035], ['Seoul', 'Under City Hall', 37.5657, 126.9770], ['Berlin', 'U-Bahn at Stadtmitte', 52.5115, 13.3900]], car: [
   ['Stelvio Pass', 'Italy, 48 hairpins', 46.5303, 10.4560], ['Golden Gate', 'San Francisco', 37.8106, -122.4775], ['Monaco', 'The Grand Prix streets', 43.7349, 7.4210], ['Midtown', 'New York City', 40.7560, -73.9865],
   ['Nürburgring', 'Germany, the Green Hell', 50.3459, 6.9660], ['Shibuya', 'Tokyo, keep left', 35.6590, 139.7006], ['Trollstigen', 'Norway, wall of bends', 62.4585, 7.6640], ['Bixby Bridge', 'Big Sur, California', 36.3745, -121.9022],
   ['Transfăgărășan', 'Romania, Carpathians', 45.6090, 24.6150], ["Chapman's Peak", 'Cape Town', -34.0850, 18.3590], ['Copacabana', 'Rio de Janeiro', -22.9720, -43.1845], ['Giza', 'Egypt, by the pyramids', 29.9770, 31.1360],
